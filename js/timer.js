@@ -517,7 +517,10 @@ window.Timer = (function () {
     } else {
       el.timerSub.textContent = '전체 ' + totalPlanned() + '분 · 남은 ' + GL.fmtClock(tr);
     }
-    setRing(state.finished ? 1 : GL.clamp(state.elapsed / (s.min * 60000), 0, 1));
+    // 시간재기: 1분마다 링이 한 바퀴(스톱워치 느낌) · 목표시간: 목표 대비 진행
+    setRing(state.finished ? 1 : (free
+      ? ((state.elapsed % 60000) / 60000)
+      : GL.clamp(state.elapsed / (s.min * 60000), 0, 1)));
 
     el.timerStartLabel.textContent = state.running
       ? '일시정지'
