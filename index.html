@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="white">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Grooming Diary</title>
+  <meta name="description" content="Grooming Diary — 반려견 미용 기록, 비포·애프터 비교 카드, 미용 타이머를 한 곳에서." />
+  <meta name="theme-color" content="#ffffff" id="metaThemeColor" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Grooming Diary" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+  <link rel="preload" href="./fonts/Ownglyph_Malangaeul.ttf" as="font" type="font/ttf" crossorigin />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script>
+    try {
+      if (localStorage.getItem('miyonglog.theme') === 'kitty') {
+        document.documentElement.setAttribute('data-theme', 'kitty');
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-logo" src="./icons/logo-dog.png" alt="" width="30" height="30" />
+      <span class="brand-name">Grooming Diary</span>
+    </div>
+    <button class="theme-toggle" id="themeToggle" type="button" aria-label="테마 전환 (화이트 / 핑크)">
+      <span class="tt-thumb" aria-hidden="true"></span>
+      <span class="tt-opt" data-theme-opt="white">화이트</span>
+      <span class="tt-opt" data-theme-opt="kitty">핑크</span>
+    </button>
+  </header>
+
+  <main id="main">
+    <!-- 홈 -->
+    <section id="view-home" class="view active">
+      <div class="page">
+        <div class="home-hero">
+          <div class="home-hero-text">
+            <div class="home-date" id="homeDate"></div>
+            <h1 class="home-title">오늘의 미용을<br />차곡차곡 남겨요</h1>
+            <p class="home-stat" id="homeStat">이번 달 0건 · 전체 0건</p>
+          </div>
+          <div class="home-hero-art" aria-hidden="true">
+            <div class="hero-cat kitty-only" data-icon="cat"></div>
+            <div class="hero-paw white-only" data-icon="paw"></div>
+          </div>
+        </div>
+
+        <button class="cta" id="btnNewRecord" type="button">
+          <span class="cta-icon" data-icon="camera" aria-hidden="true"></span>
+          <span class="cta-text">
+            <strong>새 미용 기록</strong>
+            <small>비포·애프터 사진과 메모 남기기</small>
+          </span>
+          <span class="cta-arrow" aria-hidden="true">›</span>
+        </button>
+
+        <div class="quick-grid">
+          <button class="quick" type="button" data-go="timer">
+            <span class="quick-ico" data-icon="timer" aria-hidden="true"></span>
+            <span>미용 타이머</span>
+          </button>
+          <button class="quick" type="button" id="btnQuickCompare">
+            <span class="quick-ico" data-icon="cards" aria-hidden="true"></span>
+            <span>비교 카드</span>
+          </button>
+          <button class="quick" type="button" data-go="records">
+            <span class="quick-ico" data-icon="book" aria-hidden="true"></span>
+            <span>기록 보기</span>
+          </button>
+          <button class="quick" type="button" data-go="settings">
+            <span class="quick-ico" data-icon="save" aria-hidden="true"></span>
+            <span>백업</span>
+          </button>
+        </div>
+
+        <button class="cta cta-soft" type="button" id="btnQuickPortfolio">
+          <span class="cta-icon" data-icon="pdf" aria-hidden="true"></span>
+          <span class="cta-text">
+            <strong>기록에서 포트폴리오 PDF</strong>
+            <small>남긴 기록 중 마음에 드는 것만 골라 한 권으로</small>
+          </span>
+          <span class="cta-arrow" aria-hidden="true">›</span>
+        </button>
+
+        <div class="install-tip" id="installTip" hidden>
+          <p>홈 화면에 추가하면 앱처럼 열려요.</p>
+          <button class="text-btn" type="button" id="installTipBtn">방법 보기</button>
+        </div>
+
+        <div class="section-head">
+          <h2>최근 기록</h2>
+          <button class="text-btn" type="button" data-go="records">전체 보기 ›</button>
+        </div>
+        <div class="recent-scroll" id="recentList"></div>
+        <div class="empty" id="recentEmpty">
+          <div class="empty-art kitty-only" data-icon="cat"></div>
+          <div class="empty-art white-only" data-icon="paw"></div>
+          <p class="empty-title">아직 기록이 없어요</p>
+          <p class="empty-sub">첫 비포·애프터 사진을 남겨 보세요.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 기록 -->
+    <section id="view-records" class="view">
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">전체 기록</h1>
+            <p class="page-sub" id="recCountText">0건의 기록</p>
+          </div>
+          <button class="round-btn" type="button" id="btnNewRecord2" aria-label="새 기록" data-icon="plus"></button>
+        </div>
+
+        <div class="card filter-card">
+          <button class="filter-head" type="button" id="btnFilterToggle" aria-expanded="true">
+            <span class="filter-caret" aria-hidden="true">▾</span>
+            <span class="filter-title"><span data-icon="search" aria-hidden="true"></span> 상세 검색 · 필터</span>
+            <span class="filter-badge" id="filterBadge" hidden>0</span>
+          </button>
+          <div class="filter-body" id="filterBody">
+            <div class="field">
+              <label class="label" for="recSearch">통합 검색</label>
+              <input class="input" id="recSearch" type="search" placeholder="강아지·고객명·메모·특이사항 검색" />
+            </div>
+            <div class="field-2">
+              <div class="field">
+                <label class="label" for="fRecType">기록 유형</label>
+                <select class="input select" id="fRecType">
+                  <option value="all">전체</option>
+                  <option value="shop">미용샵</option>
+                  <option value="practice">연습·모델견</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="fRecBreed">견종</label>
+                <input class="input" id="fRecBreed" type="text" placeholder="예: 푸들" />
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="fRecStyle">미용 스타일</label>
+              <input class="input" id="fRecStyle" type="text" placeholder="예: 램클립, 클리퍼" />
+            </div>
+            <div class="field-2">
+              <div class="field">
+                <label class="label" for="fRecFrom">시작 날짜</label>
+                <input class="input" id="fRecFrom" type="date" />
+              </div>
+              <div class="field">
+                <label class="label" for="fRecTo">종료 날짜</label>
+                <input class="input" id="fRecTo" type="date" />
+              </div>
+            </div>
+            <label class="switch-row"><input type="checkbox" id="fRecBest" /> <span>★ 베스트 작품만 보기</span></label>
+            <div class="row-between filter-foot">
+              <span class="muted" id="filterResult">0개 결과</span>
+              <button class="text-btn" type="button" id="btnFilterReset">필터 초기화</button>
+            </div>
+          </div>
+        </div>
+        <button class="btn pf-entry" type="button" id="btnPdfFromRecords">
+          <span data-icon="pdf" aria-hidden="true"></span> 고른 기록으로 포트폴리오 PDF
+        </button>
+        <p class="hint">기록을 살펴보다가 담고 싶은 것만 골라 한 번에 PDF로 묶어요.</p>
+        <div class="record-list" id="recList"></div>
+        <div class="empty" id="recEmpty">
+          <div class="empty-art kitty-only" data-icon="cat"></div>
+          <div class="empty-art white-only" data-icon="paw"></div>
+          <p class="empty-title">기록이 없어요</p>
+          <p class="empty-sub">사진을 남기면 여기에 쌓여요.</p>
+          <button class="btn primary" type="button" id="btnEmptyNew">첫 기록 만들기</button>
+        </div>
+        <div class="empty" id="recNoResult" hidden>
+          <p class="empty-title">조건에 맞는 기록이 없어요</p>
+          <p class="empty-sub">검색어나 필터를 조금 넓혀 보세요.</p>
+          <button class="btn line" type="button" id="btnNoResultReset">필터 초기화</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 타이머 -->
+    <section id="view-timer" class="view">
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">미용 타이머</h1>
+            <p class="page-sub">초벌부터 재벌, 마무리까지 단계별로 시간을 재요.</p>
+          </div>
+        </div>
+
+        <div class="timer-mode">
+          <div class="tm-text">
+            <span class="tm-label">타이머</span>
+            <span class="tm-hint" id="timerModeHint">목표 시간이 되면 다음 단계로 자동 전환</span>
+          </div>
+          <div class="seg small tm-seg" id="timerMode">
+            <button type="button" data-mode="goal" class="on">목표시간</button>
+            <button type="button" data-mode="free">직접 재기</button>
+          </div>
+        </div>
+
+        <div class="timer-card">
+          <div class="timer-group" id="timerGroup">초벌</div>
+          <div class="ring" id="timerRing">
+            <svg class="ring-svg" viewBox="0 0 200 200" aria-hidden="true">
+              <defs>
+                <linearGradient id="ringGrad" x1="6" y1="14" x2="186" y2="186" gradientUnits="userSpaceOnUse">
+                  <stop id="ringStopA" offset="0" stop-color="#b7dccc"></stop>
+                  <stop id="ringStopB" offset="1" stop-color="#dfd7f2"></stop>
+                </linearGradient>
+              </defs>
+              <circle class="ring-bg" cx="100" cy="100" r="88"></circle>
+              <circle class="ring-fg" cx="100" cy="100" r="88" id="ringFg"></circle>
+            </svg>
+            <div class="ring-inner">
+              <div class="ring-step" id="timerStepName">준비</div>
+              <div class="ring-time" id="timerTime">00:00</div>
+              <div class="ring-sub" id="timerSub">전체 0분</div>
+            </div>
+          </div>
+          <p class="timer-note" id="timerNote">시작을 누르면 다음 단계로 자동 전환돼요.</p>
+          <div class="timer-controls">
+            <button class="ctrl-ghost" type="button" id="btnTimerReset" aria-label="리셋">
+              <span data-icon="reset" aria-hidden="true"></span>
+              <span>리셋</span>
+            </button>
+            <button class="ctrl-main" type="button" id="btnTimerStart">
+              <span data-icon="play" aria-hidden="true"></span>
+              <span id="timerStartLabel">시작</span>
+            </button>
+            <button class="ctrl-ghost" type="button" id="btnTimerNext" aria-label="다음 단계">
+              <span data-icon="next" aria-hidden="true"></span>
+              <span>다음</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="timer-summary" id="timerSummary" hidden>
+          <h3>오늘 타이머 완료</h3>
+          <p id="timerSummaryLine">계획 95분 · 실제 0분</p>
+          <div id="timerSummaryList" class="summary-list"></div>
+          <button class="btn primary block" type="button" id="btnTimerToRecord">이 시간으로 기록 남기기</button>
+        </div>
+
+        <div class="section-head">
+          <h2>진행 순서</h2>
+          <button class="text-btn" type="button" id="btnTimerSettings">시간 설정</button>
+        </div>
+        <p class="hint step-hint">오늘 하지 않는 단계는 스위치를 꺼 두면 재지 않고 건너뛰어요.</p>
+        <div class="steps-card">
+          <div class="steps" id="timerSteps"></div>
+        </div>
+
+        <div class="card settings-card" id="timerSettingsPanel" hidden>
+          <h3 class="card-title">단계별 목표 시간</h3>
+          <p class="hint">1~300분 사이로 정할 수 있어요. 값은 이 기기에 저장돼요.</p>
+          <div id="timerMinuteInputs" class="minute-inputs"></div>
+          <div class="row-between">
+            <span class="muted">전체 <strong id="timerTotalText">0분</strong></span>
+            <button class="text-btn" type="button" id="btnTimerDefault">기본값으로</button>
+          </div>
+          <div class="divider"></div>
+          <label class="switch-row"><input type="checkbox" id="tVoice" checked /> <span>음성 안내 (한국어)</span></label>
+          <label class="switch-row"><input type="checkbox" id="tBeep" checked /> <span>단계 알림음</span></label>
+          <label class="switch-row"><input type="checkbox" id="tVibe" checked /> <span>진동 (지원 기기)</span></label>
+          <label class="switch-row"><input type="checkbox" id="tWake" checked /> <span>타이머 중 화면 켜짐 유지</span></label>
+          <button class="btn line block" type="button" id="btnSoundTest">소리 미리 듣기</button>
+          <p class="hint">화면이 꺼지거나 앱을 벗어나면 알림이 늦을 수 있어요. 기기 음량을 올리고 시작해 주세요.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 설정 -->
+    <section id="view-settings" class="view">
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">설정</h1>
+            <p class="page-sub">기록 보관과 테마를 관리해요.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">테마</h3>
+          <p class="hint">화이트와 핑크 테마 중에 골라요.</p>
+          <div class="seg theme-seg" id="themeSeg">
+            <button type="button" data-theme-opt="white">화이트</button>
+            <button type="button" data-theme-opt="kitty">핑크</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">기록 보관</h3>
+          <div class="stat-row">
+            <div class="stat"><span class="stat-num" id="statCount">0</span><span class="stat-label">기록</span></div>
+            <div class="stat"><span class="stat-num" id="statSize">0MB</span><span class="stat-label">저장 용량</span></div>
+          </div>
+          <p class="hint" id="lastBackup">마지막 백업: 없음</p>
+          <div class="btn-row">
+            <button class="btn line" type="button" id="btnExport"><span data-icon="download" aria-hidden="true"></span> 전체 백업</button>
+            <button class="btn line" type="button" id="btnImport"><span data-icon="upload" aria-hidden="true"></span> 백업 가져오기</button>
+          </div>
+          <button class="btn line block" type="button" id="btnPersist">기기 저장 유지 요청</button>
+          <p class="hint">사진과 기록은 이 기기의 브라우저에만 저장돼요. 기기를 바꾸거나 브라우저 데이터를 지우면 사라질 수 있으니 백업 파일을 따로 보관해 주세요.</p>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">홈 화면에 추가</h3>
+          <details class="acc">
+            <summary>아이폰 (Safari)</summary>
+            <p>사파리에서 이 페이지를 연 뒤 <strong>공유 → 홈 화면에 추가</strong>를 눌러요.</p>
+          </details>
+          <details class="acc">
+            <summary>안드로이드 (Chrome)</summary>
+            <p>오른쪽 위 <strong>⋮ 메뉴 → 앱 설치</strong> 또는 <strong>홈 화면에 추가</strong>를 눌러요.</p>
+          </details>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">데이터</h3>
+          <button class="btn danger block" type="button" id="btnWipe"><span data-icon="trash" aria-hidden="true"></span> 모든 기록 삭제</button>
+          <p class="hint">삭제한 기록은 되돌릴 수 없어요. 먼저 백업해 두세요.</p>
+        </div>
+
+        <div class="card info-card">
+          <div class="info-brand" aria-hidden="true"><span data-icon="paw"></span><span class="kitty-only" data-icon="cat"></span></div>
+          <p class="info-title">Grooming Diary <span class="muted" id="appVersion">v1.3.1</span></p>
+          <p class="hint">비포·애프터 기록, 비교 카드, 초벌 타이머, 포트폴리오 PDF를 한 곳에 담았어요. 사진은 서버로 보내지 않아요.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 포트폴리오 PDF -->
+    <section id="view-portfolio" class="view subview">
+      <div class="subhead">
+        <button class="icon-btn" type="button" data-back aria-label="뒤로" data-icon="chevron-left"></button>
+        <h1>포트폴리오 PDF</h1>
+        <button class="text-btn strong" type="button" id="pfMakeTop">만들기</button>
+      </div>
+      <div class="page">
+        <div class="card pf-form">
+          <div class="field">
+            <label class="label" for="pfTitle">포트폴리오 제목</label>
+            <input class="input" id="pfTitle" type="text" maxlength="40" placeholder="2026 겨울 미용 포트폴리오" />
+          </div>
+          <div class="field">
+            <label class="label" for="pfAuthor">작성자명 (선택)</label>
+            <input class="input" id="pfAuthor" type="text" maxlength="24" placeholder="예: 강해수" />
+          </div>
+          <div class="field">
+            <span class="label">테마</span>
+            <div class="seg small pf-theme" id="pfTheme">
+              <button type="button" data-pf-theme="white" class="on">화이트</button>
+              <button type="button" data-pf-theme="kitty">핑크 파스텔</button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="switch-row compact"><input type="checkbox" id="pfSpecial" /> <span>강아지 특이사항도 PDF에 넣기</span></label>
+            <p class="hint">기본은 빼고 만들어요. 필요할 때만 켜면 기록마다 특이사항 칸이 더해져요.</p>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h2>담을 기록 <span class="count-badge" id="pfCount">0</span></h2>
+          <button class="text-btn" type="button" id="pfSelectAll">전체 선택</button>
+        </div>
+        <p class="hint">담고 싶은 기록만 눌러 주세요. 고른 기록 1장씩 + 표지 1장이 PDF가 돼요.</p>
+        <div class="pf-list" id="pfList"></div>
+        <div class="empty pf-empty" id="pfEmpty" hidden>
+          <div class="empty-art white-only" data-icon="paw"></div>
+          <p class="empty-title">담을 기록이 없어요</p>
+          <p class="empty-sub">미용 기록을 먼저 남기면 여기서 PDF로 묶을 수 있어요.</p>
+        </div>
+
+        <div class="section-head">
+          <h2>미리보기</h2>
+          <span class="muted pf-pageno" id="pfPageNum">1 / 1</span>
+        </div>
+        <div class="cmp-stage" id="pfStage"><canvas id="pfCanvas"></canvas></div>
+        <div class="pf-nav">
+          <button class="mini-btn line" type="button" id="pfPrev">‹ 이전</button>
+          <button class="mini-btn line" type="button" id="pfNext">다음 ›</button>
+        </div>
+
+        <button class="btn primary block big" type="button" id="pfMake">PDF 만들기</button>
+        <p class="hint">A4 세로 · 표지 1장 + 고른 기록 1장씩. 사진과 글은 이 기기에서만 처리되고 서버로 보내지 않아요. PDF는 다운로드 폴더에 저장돼요.</p>
+      </div>
+    </section>
+
+    <!-- 기록 작성 -->
+    <section id="view-form" class="view subview">
+      <div class="subhead">
+        <button class="icon-btn" type="button" data-back aria-label="뒤로" data-icon="chevron-left"></button>
+        <h1 id="formTitle">새 미용 기록</h1>
+        <button class="text-btn strong" type="button" id="btnSaveRecord">저장</button>
+      </div>
+      <div class="page">
+        <p class="page-lead">사진부터 소요 시간까지, 필요한 것만 남겨도 돼요.</p>
+
+        <div class="draft-banner" id="draftBanner" hidden>
+          <p class="draft-title">작성 중이던 기록이 있어요</p>
+          <p class="draft-sub" id="draftTime"></p>
+          <div class="btn-row">
+            <button class="btn primary" type="button" id="btnDraftResume">이어서 작성</button>
+            <button class="btn line" type="button" id="btnDraftDiscard">임시저장 삭제</button>
+          </div>
+        </div>
+
+        <div class="section-label photo-label">비포 &amp; 애프터 · 나중에 추가 가능</div>
+        <div class="photo-grid">
+          <div class="photo-slot" data-slot="before">
+            <div class="slot-frame">
+              <img class="slot-img" alt="미용 전 사진" hidden />
+              <div class="slot-empty" data-icon="camera"></div>
+              <span class="slot-hint">BEFORE · 터치해서 선택</span>
+            </div>
+            <div class="slot-actions">
+              <button class="mini-btn ghost" type="button" data-act="clear" hidden>삭제</button>
+            </div>
+          </div>
+          <div class="photo-slot" data-slot="after">
+            <div class="slot-frame">
+              <img class="slot-img" alt="미용 후 사진" hidden />
+              <img class="slot-overlay" alt="비포 겹쳐보기" hidden />
+              <div class="slot-empty" data-icon="sparkle"></div>
+              <span class="slot-hint">AFTER · 터치해서 선택</span>
+            </div>
+            <div class="slot-actions">
+              <button class="mini-btn ghost" type="button" data-act="clear" hidden>삭제</button>
+            </div>
+          </div>
+        </div>
+        <div class="guide-row">
+          <button class="btn line" type="button" data-guide="before"><span data-icon="camera" aria-hidden="true"></span> 비포 가이드 촬영</button>
+          <button class="btn line" type="button" data-guide="after"><span data-icon="camera" aria-hidden="true"></span> 애프터 가이드 촬영</button>
+        </div>
+        <p class="hint">촬영 가이드는 미리보기에만 보여요. 촬영한 사진에는 선이 남지 않고, 사진은 이 기기에 저장돼요.</p>
+        <div class="overlay-bar" id="overlayBar" hidden>
+          <label class="switch-row compact"><input type="checkbox" id="formOverlay" /> <span>비포 겹쳐보기</span></label>
+          <input type="range" id="formOverlayRange" min="10" max="80" value="40" />
+        </div>
+
+        <div class="card form-card">
+          <div class="field">
+            <label class="label" for="fDate">미용 날짜</label>
+            <input class="input" id="fDate" type="date" />
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-title"><span data-icon="cards" aria-hidden="true"></span> 고객 정보 <em>· 샵 모두 전용</em></div>
+            <div class="field">
+              <label class="label" for="fOwner">보호자(고객) 이름 (선택)</label>
+              <input class="input" id="fOwner" type="text" placeholder="예: 김OO / 보호자 이름" />
+            </div>
+          </div>
+
+          <div class="field-2">
+            <div class="field">
+              <label class="label" for="fName">강아지 이름</label>
+              <input class="input" id="fName" type="text" placeholder="예: 모카 / 3번" />
+            </div>
+            <div class="field">
+              <label class="label" for="fBreed">견종</label>
+              <input class="input" id="fBreed" type="text" placeholder="예: 푸들" />
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="label">기록 유형</span>
+            <div class="seg small" id="fRecordType">
+              <button type="button" data-rtype="shop" class="on">미용샵</button>
+              <button type="button" data-rtype="practice">연습·모델견</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="row-between">
+              <span class="label">미용 스타일 / 관리 내용</span>
+              <span class="muted" id="tagCount">0개 선택</span>
+            </div>
+            <p class="hint">가위컷 + 클리퍼 + 장화컷처럼 여러 개를 함께 선택할 수 있어요.</p>
+
+            <div class="style-acc open" id="fAccCut">
+              <button class="acc-head" type="button" aria-expanded="true">
+                <span class="acc-name">커트 방식</span>
+                <span class="acc-val">선택하지 않음</span>
+                <span class="acc-caret" aria-hidden="true">⌃</span>
+              </button>
+              <div class="acc-body"><div class="style-items" id="fItemsCut"></div></div>
+            </div>
+
+            <div class="style-acc open" id="fAccStyle">
+              <button class="acc-head" type="button" aria-expanded="true">
+                <span class="acc-name">스타일</span>
+                <span class="acc-val">선택하지 않음</span>
+                <span class="acc-caret" aria-hidden="true">⌃</span>
+              </button>
+              <div class="acc-body"><div class="style-items" id="fItemsStyle"></div></div>
+            </div>
+
+            <div class="style-acc open" id="fAccCare">
+              <button class="acc-head" type="button" aria-expanded="true">
+                <span class="acc-name">관리 항목</span>
+                <span class="acc-val">선택하지 않음</span>
+                <span class="acc-caret" aria-hidden="true">⌃</span>
+              </button>
+              <div class="acc-body"><div class="style-items" id="fItemsCare"></div></div>
+            </div>
+
+            <div class="tag-add">
+              <input class="input" id="fTagInput" type="text" placeholder="목록에 없다면 직접 입력" />
+              <button class="mini-btn" type="button" id="fTagAdd">추가</button>
+            </div>
+            <div class="tag-list" id="fTags"></div>
+          </div>
+
+          <div class="field">
+            <label class="label" for="fDetail">오늘 진행한 미용 상세 (선택)</label>
+            <textarea class="input textarea" id="fDetail" rows="3" placeholder="예: 바디 6mm 클리퍼, 얼굴 가위컷, 다리 장화컷, 목욕·드라이 진행"></textarea>
+            <p class="hint">위에서 고른 방식 외에 길이·부위·보호자 요청사항을 자유롭게 적어 주세요.</p>
+          </div>
+
+          <div class="field">
+            <span class="label">소요 시간 · 대략 입력 가능</span>
+            <div class="duration-row">
+              <select class="input select num-sel" id="fHours" aria-label="시간"></select>
+              <span class="unit">시간</span>
+              <select class="input select num-sel" id="fMinutes" aria-label="분"></select>
+              <span class="unit">분</span>
+            </div>
+            <label class="switch-row compact"><input type="checkbox" id="fApprox" /> <span>대략적인 시간이에요</span></label>
+            <p class="hint">타이머에서 <strong>이 시간으로 기록 남기기</strong>로 넘어오면 자동으로 채워져요.</p>
+          </div>
+
+          <div class="field">
+            <span class="label">작업 방식</span>
+            <div class="work-chips" id="fWork">
+              <button type="button" class="tag" data-work="solo">혼자 전체 작업</button>
+              <button type="button" class="tag" data-work="assisted">일부 도움받음</button>
+              <button type="button" class="tag" data-work="cutOnly">커트만 진행</button>
+              <button type="button" class="tag" data-work="etc">기타</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="label" for="fMemo">오늘의 미용 메모</label>
+            <textarea class="input textarea" id="fMemo" rows="3" placeholder="잘한 점, 아쉬운 점, 다음에 연습할 점"></textarea>
+          </div>
+
+          <div class="field">
+            <label class="label" for="fSpecial">미용 특이사항 (선택)</label>
+            <textarea class="input textarea" id="fSpecial" rows="3" placeholder="예: 오른쪽 귀 예민함, 피부 건조, 드라이 시 주의, 보호자 요청사항"></textarea>
+            <p class="hint">나만 보는 관리 메모예요. 포트폴리오 PDF에는 기본으로 들어가지 않아요.</p>
+          </div>
+
+          <div class="field">
+            <label class="label" for="fImprove">보완해야 할 점 (선택)</label>
+            <textarea class="input textarea" id="fImprove" rows="3" placeholder="예: 다음에 얼굴 대칭, 발목 라인 다듬기 등 보완할 점"></textarea>
+            <p class="hint">다음 미용에서 더 잘하려고 적는 성장 메모예요. 포트폴리오 PDF에는 기본으로 들어가지 않아요.</p>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-title"><span data-icon="save" aria-hidden="true"></span> 미용 결제 기록 <em>· 선택</em></div>
+            <div class="field">
+              <label class="label" for="fPrice">실제 받은 금액 (원)</label>
+              <div class="price-row">
+                <input class="input" id="fPrice" type="number" min="0" step="1000" inputmode="numeric" placeholder="예: 50000" />
+                <span class="unit">원</span>
+              </div>
+              <p class="hint">금액이 미정이면 비워두세요. 미입력과 0원은 구분돼요.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="notice">
+          보호자 이름 · 결제 금액 · 미용 특이사항 · 보완해야 할 점은 비교 카드 및 포트폴리오 PDF에 자동으로 포함되지 않아요.
+        </div>
+        <div class="notice">
+          이 기록과 사진은 현재 기기에만 저장돼요. 기기를 바꾸거나 브라우저 데이터를 지우면 사라질 수 있어요.
+        </div>
+
+        <div class="draft-row">
+          <button class="text-btn" type="button" id="btnDraftSave">지금 임시저장</button>
+          <span class="muted" id="draftState"></span>
+        </div>
+
+        <div class="btn-row form-actions">
+          <button class="btn line" type="button" data-back>취소</button>
+          <button class="btn primary" type="button" id="btnSaveRecord2">미용 기록 저장</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 기록 상세 -->
+    <section id="view-detail" class="view subview">
+      <div class="subhead">
+        <button class="icon-btn" type="button" data-back aria-label="뒤로" data-icon="chevron-left"></button>
+        <h1 id="dTitle">기록</h1>
+        <button class="icon-btn" type="button" id="btnDetailEdit" aria-label="수정" data-icon="edit"></button>
+      </div>
+      <div class="page" id="detailBody"></div>
+    </section>
+
+    <!-- 비교 카드 -->
+    <section id="view-compare" class="view subview">
+      <div class="subhead">
+        <button class="icon-btn" type="button" data-back aria-label="뒤로" data-icon="chevron-left"></button>
+        <h1 id="cmpTitle">비교 카드</h1>
+        <button class="text-btn strong" type="button" id="cmpSaveRecord">저장</button>
+      </div>
+      <div class="page">
+        <div class="cmp-stage" id="cmpStage"><canvas id="cmpCanvas"></canvas></div>
+
+        <div class="cmp-slots" id="cmpSlots" hidden>
+          <button class="cmp-slot" type="button" data-cmp-slot="before">
+            <span>비포 사진</span>
+          </button>
+          <button class="cmp-slot" type="button" data-cmp-slot="after">
+            <span>애프터 사진</span>
+          </button>
+        </div>
+
+        <div class="seg" id="cmpLayout">
+          <button type="button" data-layout="stack" class="on">위아래</button>
+          <button type="button" data-layout="slider">반반 비교</button>
+        </div>
+
+        <div class="card tools-card">
+          <div class="tool-head">
+            <span class="label">편집할 사진</span>
+            <div class="seg small" id="cmpTarget">
+              <button type="button" data-target="before">비포</button>
+              <button type="button" data-target="after" class="on">애프터</button>
+            </div>
+          </div>
+          <div class="range-row">
+            <span class="range-label">확대</span>
+            <input type="range" id="cmpZoom" min="30" max="320" value="100" />
+          </div>
+          <div class="mini-row">
+            <button class="mini-btn" type="button" id="cmpFit">사진 전체 보기</button>
+            <button class="mini-btn" type="button" id="cmpReset">처음 위치로</button>
+          </div>
+          <div class="range-row" id="cmpSplitRow" hidden>
+            <span class="range-label">경계</span>
+            <input type="range" id="cmpSplit" min="12" max="88" value="50" />
+          </div>
+          <label class="switch-row"><input type="checkbox" id="cmpOverlay" /> <span>비포 반투명 겹쳐보기</span></label>
+          <div class="range-row" id="cmpOverlayRow" hidden>
+            <span class="range-label">투명도</span>
+            <input type="range" id="cmpOverlayOp" min="10" max="80" value="40" />
+          </div>
+          <label class="switch-row"><input type="checkbox" id="cmpName" checked /> <span>이름·견종 표시</span></label>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn line" type="button" id="cmpPng"><span data-icon="download" aria-hidden="true"></span> PNG 저장</button>
+          <button class="btn line" type="button" id="cmpJpg"><span data-icon="download" aria-hidden="true"></span> JPG 저장</button>
+        </div>
+        <button class="btn ghost block" type="button" id="cmpShare"><span data-icon="share" aria-hidden="true"></span> 카드 공유하기</button>
+        <p class="hint">사진을 끌어 위치를 옮기고, 두 손가락이나 마우스 휠로 확대해요. 완성 카드에는 미용 날짜가 함께 찍혀요.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="주요 메뉴">
+    <button type="button" class="tab active" data-tab="home">
+      <span class="tab-ico" data-icon="home" aria-hidden="true"></span><span>홈</span>
+    </button>
+    <button type="button" class="tab" data-tab="records">
+      <span class="tab-ico" data-icon="book" aria-hidden="true"></span><span>기록</span>
+    </button>
+    <button type="button" class="tab" data-tab="timer">
+      <span class="tab-ico" data-icon="timer" aria-hidden="true"></span><span>타이머</span>
+    </button>
+    <button type="button" class="tab" data-tab="settings">
+      <span class="tab-ico" data-icon="settings" aria-hidden="true"></span><span>설정</span>
+    </button>
+  </nav>
+</div>
+
+<!-- 카메라 -->
+<div class="camera" id="cameraModal" hidden aria-modal="true" role="dialog" aria-label="촬영">
+  <div class="camera-head">
+    <button class="cam-icon-btn" type="button" id="camClose" aria-label="닫기">✕</button>
+    <div class="camera-title" id="camTitle">비포 촬영</div>
+    <button class="cam-icon-btn" type="button" id="camFlip" aria-label="카메라 전환">⟳</button>
+  </div>
+  <div class="camera-stage" id="camStage">
+    <video id="camVideo" playsinline autoplay muted></video>
+    <div class="cam-overlay-img" id="camOverlay" hidden><img alt="비포 겹쳐보기" /></div>
+    <div class="cam-guide" id="camGuide"></div>
+    <img id="camStill" class="cam-still" alt="촬영 결과" hidden />
+    <div class="cam-status" id="camStatus" hidden></div>
+  </div>
+  <div class="camera-presets" id="camPresets">
+    <button type="button" class="chip on" data-preset="face">얼굴</button>
+    <button type="button" class="chip" data-preset="full">전신</button>
+    <button type="button" class="chip" data-preset="side">측면</button>
+    <button type="button" class="chip" data-preset="wig">위그</button>
+    <button type="button" class="chip" data-preset="none">가이드 없음</button>
+  </div>
+  <div class="camera-panel" id="camPanel">
+    <div class="slide-grid">
+      <label><span>가로</span><input type="range" id="gW" min="60" max="140" value="100" /></label>
+      <label><span>세로</span><input type="range" id="gH" min="60" max="140" value="100" /></label>
+      <label><span>좌우</span><input type="range" id="gX" min="-30" max="30" value="0" /></label>
+      <label><span>상하</span><input type="range" id="gY" min="-30" max="30" value="0" /></label>
+    </div>
+    <label class="cam-overlay-row" id="camOverlayRow" hidden>
+      <input type="checkbox" id="camOverlayToggle" checked />
+      <span>비포 겹쳐보기</span>
+      <input type="range" id="camOverlayRange" min="10" max="80" value="40" />
+    </label>
+    <p class="cam-hint">가이드선은 미리보기에만 보이고 저장되는 사진에는 남지 않아요.</p>
+  </div>
+  <div class="camera-foot" id="camFoot">
+    <button class="cam-album" type="button" id="camAlbum">앨범</button>
+    <button class="cam-shutter" type="button" id="camShutter" aria-label="촬영"></button>
+    <button class="cam-album" type="button" id="camGuideToggle">가이드</button>
+  </div>
+  <div class="camera-confirm" id="camConfirm" hidden>
+    <button class="btn ghost light" type="button" id="camRetake">다시 찍기</button>
+    <button class="btn primary" type="button" id="camUse">이 사진 사용</button>
+  </div>
+</div>
+
+<!-- 확인 대화상자 -->
+<div class="dialog-wrap" id="dialogWrap" hidden aria-modal="true" role="dialog">
+  <div class="dialog">
+    <h3 id="dlgTitle">확인</h3>
+    <p id="dlgMsg"></p>
+    <div class="dialog-actions">
+      <button class="btn ghost" type="button" id="dlgCancel">취소</button>
+      <button class="btn primary" type="button" id="dlgOk">확인</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<input type="file" id="fileCamera" accept="image/*" capture="environment" hidden />
+<input type="file" id="fileAlbum" accept="image/*" hidden />
+<input type="file" id="fileImport" accept="application/json,.json" hidden />
+
+<noscript>
+  <p style="padding:24px;text-align:center">이 앱은 자바스크립트가 필요해요.</p>
+</noscript>
+
+<script src="./js/util.js"></script>
+<script src="./js/db.js"></script>
+<script src="./js/camera.js"></script>
+<script src="./js/compare.js"></script>
+<script src="./js/timer.js"></script>
+<script src="./js/portfolio.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>
