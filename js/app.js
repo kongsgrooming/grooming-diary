@@ -1063,7 +1063,7 @@ window.App = (function () {
     try { theme = localStorage.getItem('miyonglog.theme') || 'white'; } catch (e) {}
     setTheme(theme, false);
     bind();
-    if (el.appVersion) el.appVersion.textContent = 'v1.3.5';
+    if (el.appVersion) el.appVersion.textContent = 'v1.3.6';
 
     // iOS 홈 화면 추가 안내
     try {

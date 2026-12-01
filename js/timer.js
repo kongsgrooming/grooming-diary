@@ -1070,7 +1070,8 @@ window.Timer = (function () {
     }
     var s = steps[state.index];
     if (!s) return;
-    state.actual[s.id] = Math.max(0, state.elapsed);
+    /* 지금까지 잰 시간을 덮어쓰지 않고 더 오래 잰 쪽을 남긴다 */
+    state.actual[s.id] = Math.max(state.actual[s.id] || 0, Math.round(state.elapsed));
     state.done[s.id] = true;
     var nxt = nextIndex(state.index);
     beep(1, 640);
@@ -1082,8 +1083,8 @@ window.Timer = (function () {
       return;
     }
     state.index = nxt;
-    state.elapsed = 0;
-    state.baseElapsed = 0;
+    /* 다음 단계에 이미 잰 시간이 있으면 0으로 덮어쓰지 않고 그 시간부터 이어서 잰다 */
+    loadElapsed(nxt);
     state.stepStartedAt = state.running ? now : 0;
     state.alerted = false;
     saveSession(now);
@@ -1092,22 +1093,38 @@ window.Timer = (function () {
     GL.toast('다음 단계로 넘어갔어요');
   }
 
+  /* 단계를 옮겨 갈 때 그 단계에 이미 잰 시간이 있으면 그 시간부터 이어서 잰다.
+     같은 시간이 actual과 elapsed에 두 번 남지 않도록 actual에서 elapsed로 옮긴다. */
+  function loadElapsed(i) {
+    var s = steps[i];
+    var prev = s ? Math.max(0, Math.round(state.actual[s.id] || 0)) : 0;
+    if (s && prev > 0) {
+      delete state.actual[s.id];
+      if (isFree()) delete state.done[s.id];
+    }
+    state.elapsed = prev;
+    state.baseElapsed = prev;
+    return prev;
+  }
+
   function jump(i) {
     if (!steps[i]) return;
     if (!steps[i].on) { GL.toast('꺼 둔 단계예요. 스위치를 켜면 잴 수 있어요'); return; }
     if (state.finished) reset(true, true);   // 같은 강아지를 다시 재는 경우라 이름은 그대로 둔다
-    if (state.running && i === state.index) return;
+    /* 재는 중이든 일시정지 중이든 지금 단계를 한 번 더 눌러도 잰 시간은 그대로 둔다 */
+    if (!state.finished && i === state.index) return;
     var now = nowMs();
     if (state.running) syncSession(now);
+    if (state.finished) { renderSteps(); render(); return; }
+    if (i === state.index) return;
     /* 시간재기: 다른 단계를 눌러 옮겨 가도 지금까지 잰 시간은 그 단계 기록으로 남긴다 */
     var cur = steps[state.index];
-    if (isFree() && cur && i !== state.index && state.elapsed > 0) {
+    if (cur && i !== state.index && state.elapsed > 0) {
       state.actual[cur.id] = Math.max(state.actual[cur.id] || 0, Math.round(state.elapsed));
-      state.done[cur.id] = true;
+      if (isFree()) state.done[cur.id] = true;
     }
     state.index = GL.clamp(i, 0, steps.length - 1);
-    state.elapsed = 0;
-    state.baseElapsed = 0;
+    loadElapsed(state.index);
     state.stepStartedAt = state.running ? now : 0;
     state.alerted = false;
     saveSession(now);
