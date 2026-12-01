@@ -607,7 +607,15 @@ window.Compare = (function () {
           base.createdAt = now;
           return DB.put(base);
         }
+        var prevBefore = rec.before, prevAfter = rec.after;
         Object.keys(base).forEach(function (k) { rec[k] = base[k]; });
+        // 여러 장 중 대표(첫) 사진을 바꿨다면 사진 목록의 첫 장도 같이 바꿔 둔다
+        if (Array.isArray(rec.beforePhotos) && rec.beforePhotos.length && base.before && base.before !== prevBefore) {
+          rec.beforePhotos[0] = { full: base.before, thumb: base.beforeThumb };
+        }
+        if (Array.isArray(rec.afterPhotos) && rec.afterPhotos.length && base.after && base.after !== prevAfter) {
+          rec.afterPhotos[0] = { full: base.after, thumb: base.afterThumb };
+        }
         return DB.put(rec);
       }).then(function () {
         GL.toast('카드 설정을 저장했어요');

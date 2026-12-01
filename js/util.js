@@ -44,6 +44,43 @@ window.GL = window.GL || {};
     return p[0] + '. ' + GL.pad(p[1]) + '. ' + GL.pad(p[2]);
   };
 
+  /* ---------- 사진 목록 (여러 장 + 예전 단일 사진 호환) ----------
+     새 기록은 beforePhotos / afterPhotos 배열 [{full, thumb}]에 사진을 담고,
+     예전 기록은 before / after / beforeThumb / afterThumb 한 장만 갖고 있다.
+     어느 쪽이든 같은 모양([{full, thumb}])으로 읽어 준다. 첫 장이 대표 사진. */
+  GL.photoList = function (rec, key) {
+    if (!rec) return [];
+    var out = [];
+    var arr = rec[key + 'Photos'];
+    if (Array.isArray(arr)) {
+      arr.forEach(function (p) {
+        if (!p) return;
+        if (typeof p === 'string') { out.push({ full: p, thumb: p }); return; }
+        var full = p.full || p.thumb || '';
+        if (!full) return;
+        out.push({ full: full, thumb: p.thumb || full });
+      });
+    }
+    if (!out.length && rec[key]) {
+      out.push({ full: rec[key], thumb: rec[key + 'Thumb'] || rec[key] });
+    }
+    return out;
+  };
+
+  GL.photoThumbAt = function (rec, key, i) {
+    var list = GL.photoList(rec, key);
+    var p = list[i || 0];
+    return p ? (p.thumb || p.full) : '';
+  };
+
+  GL.photoThumb = function (rec, key) { return GL.photoThumbAt(rec, key, 0); };
+  GL.photoCount = function (rec, key) { return GL.photoList(rec, key).length; };
+
+  /* 홈·목록 카드에 쓰는 대표 사진 — 애프터가 있으면 애프터, 없으면 비포 */
+  GL.primaryThumb = function (rec) {
+    return GL.photoThumb(rec, 'after') || GL.photoThumb(rec, 'before') || '';
+  };
+
   GL.fmtMinutes = function (min) {
     min = Number(min) || 0;
     if (!min) return '';

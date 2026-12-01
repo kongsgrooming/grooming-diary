@@ -5,7 +5,7 @@
    · 글꼴(.ttf)과 이미지(.png/.jpg/.svg/.webp)만 Cache-First로 빠르게 재사용한다.
    · 주소에 붙은 ?v=... 쿼리는 캐시를 찾을 때 무시(ignoreSearch)하고,
      캐시에는 쿼리 없는 주소로 저장해 버전이 올라가도 같은 파일 하나만 남긴다. */
-const CACHE_NAME = 'miyonglog-v1.3.7';
+const CACHE_NAME = 'miyonglog-v1.3.8';
 const ASSETS = [
   './',
   './index.html',

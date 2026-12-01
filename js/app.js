@@ -5,6 +5,9 @@ window.App = (function () {
   var stack = ['home'];
   var current = 'home';
   var detailId = null;
+  var detailRecord = null;
+  var viewerList = [];
+  var viewerIdx = 0;
   var draft = null;
   var pendingSlot = 'before';
   var lastBackupKey = 'miyonglog.lastBackup';
@@ -14,7 +17,7 @@ window.App = (function () {
 
   var CUT_OPTIONS = ['전체 가위컷', '얼굴 가위컷', '몸통 클리퍼', '전체 클리퍼', '얼굴 클리퍼', '다리 가위컷', '부분 가위컷'];
   var STYLE_OPTIONS = ['램클립', '테디베어', '곰돌이', '알머리', '하이바', '귀툭튀', '보노보노', '베이비컷', '스포팅', '장화컷', '양말컷'];
-  var CARE_OPTIONS = ['목욕', '드라이', '위생미용', '발바닥 미용', '발톱 관리', '귀 청소', '부분미용'];
+  var CARE_OPTIONS = ['목욕', '드라이', '위생미용', '닭발 미용', '발바닥 미용', '발톱 관리', '귀 청소', '부분미용'];
   var WORK_LABEL = { solo: '혼자 전체 작업', assisted: '일부 도움받음', cutOnly: '커트만 진행', etc: '기타' };
 
   /* 예전 기록의 specialNotes / caution 필드를 모두 '미용 특이사항'으로 읽는다 */
@@ -34,7 +37,8 @@ window.App = (function () {
       'formOverlayRange', 'detailBody', 'dTitle', 'btnDetailEdit', 'themeToggle', 'themeSeg',
       'statCount', 'statSize', 'lastBackup', 'btnExport', 'btnImport', 'fileImport',
       'btnPersist', 'btnWipe', 'installTip', 'installTipBtn', 'appVersion', 'fileAlbum',
-      'metaThemeColor'].forEach(function (id) {
+      'metaThemeColor', 'photoGrid', 'stripBefore', 'stripAfter', 'photoViewer', 'pvImg',
+      'pvCount', 'pvPrev', 'pvNext', 'pvClose'].forEach(function (id) {
       el[id] = document.getElementById(id);
     });
   }
@@ -99,7 +103,7 @@ window.App = (function () {
   }
 
   /* ---------- record rendering ---------- */
-  function thumbOf(rec) { return rec.afterThumb || rec.beforeThumb || rec.after || rec.before || ''; }
+  function thumbOf(rec) { return GL.primaryThumb(rec); }
 
   function recentHtml(rec) {
     var thumb = thumbOf(rec);
@@ -139,7 +143,7 @@ window.App = (function () {
     if (rec.owner) meta.push('보호자 ' + rec.owner);
     return '<div class="rec-row">' +
       '<button type="button" class="rec-card" data-id="' + GL.esc(rec.id) + '">' +
-      '<span class="rec-thumbs">' + thumb(rec.beforeThumb || rec.before) + thumb(rec.afterThumb || rec.after) + '</span>' +
+      '<span class="rec-thumbs">' + thumb(GL.photoThumb(rec, 'before')) + thumb(GL.photoThumb(rec, 'after')) + '</span>' +
       '<span class="rec-info">' +
       '<span class="rec-name">' + GL.esc(rec.name || '이름 없음') +
       (rec.breed ? '<span class="breed">' + GL.esc(rec.breed) + '</span>' : '') + '</span>' +
@@ -246,7 +250,14 @@ window.App = (function () {
     if (!el.statCount) return;
     var bytes = 0;
     records.forEach(function (r) {
-      bytes += (r.before || '').length + (r.after || '').length;
+      ['before', 'after'].forEach(function (key) {
+        var arr = r[key + 'Photos'];
+        if (Array.isArray(arr) && arr.length) {
+          arr.forEach(function (p) { bytes += ((p && p.full) || '').length; });
+        } else {
+          bytes += (r[key] || '').length;
+        }
+      });
     });
     el.statCount.textContent = String(records.length);
     el.statSize.textContent = bytes > 0 ? (bytes / 1024 / 1024).toFixed(1) + 'MB' : '0MB';
@@ -272,6 +283,7 @@ window.App = (function () {
       minutes: 0, approx: false, price: null,
       detail: '', memo: '', specialNotes: '', improvements: '', best: false,
       before: null, after: null, beforeThumb: null, afterThumb: null,
+      beforePhotos: [], afterPhotos: [],
       beforeT: { zoom: 1, x: 0, y: 0 }, afterT: { zoom: 1, x: 0, y: 0 },
       layout: 'stack', split: 0.5, overlay: false, overlayOp: 0.4, showName: true
     };
@@ -309,7 +321,8 @@ window.App = (function () {
     if (!ok) {
       // 사진이 너무 커서 저장이 안 되면 글 내용만이라도 보관한다
       ok = write(Object.assign({}, draft, {
-        before: null, after: null, beforeThumb: null, afterThumb: null
+        before: null, after: null, beforeThumb: null, afterThumb: null,
+        beforePhotos: [], afterPhotos: []
       }));
     }
     if (ok && el.draftState) el.draftState.textContent = stamp(savedAt) + ' 임시저장';
@@ -449,6 +462,11 @@ window.App = (function () {
       draft.tags = (r.tags || []).slice();
       draft.specialNotes = specialOf(r);   // 예전 caution 필드도 이어받기
       draft.improvements = improveOf(r);
+      // 여러 장 사진을 배열로 읽고, 예전 단일 사진 필드는 비운다 (용량 중복 방지)
+      draft.beforePhotos = GL.photoList(r, 'before');
+      draft.afterPhotos = GL.photoList(r, 'after');
+      draft.before = null; draft.after = null;
+      draft.beforeThumb = null; draft.afterThumb = null;
       pendingDraft = null;
     } else {
       draft = blankDraft();
@@ -484,34 +502,59 @@ window.App = (function () {
     GL.toast(memo ? '타이머 시간과 파트별 내역을 채워 두었어요' : '타이머 시간을 채워 두었어요');
   }
 
+  /* ---------- 사진 (비포·애프터 여러 장) ---------- */
+  function photosOfDraft(key) {
+    if (!draft) return [];
+    if (!Array.isArray(draft[key + 'Photos'])) {
+      draft[key + 'Photos'] = GL.photoList(draft, key);
+    }
+    return draft[key + 'Photos'];
+  }
+
   function renderPhotoSlots() {
-    GL.$$('.photo-slot').forEach(function (slotEl) {
-      var key = slotEl.dataset.slot;
-      var src = key === 'before'
-        ? (draft.beforeThumb || draft.before)
-        : (draft.afterThumb || draft.after);
+    if (!draft) return;
+    ['before', 'after'].forEach(function (key) {
+      var list = photosOfDraft(key);
+      var slotEl = GL.$('.photo-slot[data-slot="' + key + '"]');
+      if (!slotEl) return;
       var img = slotEl.querySelector('.slot-img');
       var frame = slotEl.querySelector('.slot-frame');
-      var clearBtn = slotEl.querySelector('[data-act="clear"]');
-      if (src) {
-        img.src = src;
+      var hint = slotEl.querySelector('.slot-hint');
+      var count = slotEl.querySelector('.slot-count');
+      if (list.length) {
+        img.src = list[0].thumb || list[0].full;
         img.hidden = false;
         frame.classList.add('has-img');
-        clearBtn.hidden = false;
+        hint.textContent = '＋ 터치해서 더 추가';
       } else {
         img.removeAttribute('src');
         img.hidden = true;
         frame.classList.remove('has-img');
-        clearBtn.hidden = true;
+        hint.textContent = '터치해서 선택';
       }
+      if (count) count.textContent = list.length + '장';
+      var strip = key === 'before' ? el.stripBefore : el.stripAfter;
+      if (!strip) return;
+      strip.innerHTML = list.map(function (p, i) {
+        return '<span class="strip-item' + (i === 0 && list.length > 1 ? ' is-rep' : '') + '"' +
+          ' data-photo-key="' + key + '" data-photo-idx="' + i + '" role="button" tabindex="0"' +
+          ' title="' + (i === 0 ? '대표 사진' : '누르면 대표 사진이 돼요') + '">' +
+          '<img src="' + p.thumb + '" alt="' + (key === 'before' ? '비포' : '애프터') + ' 사진 ' + (i + 1) + '" />' +
+          (i === 0 && list.length > 1 ? '<span class="strip-rep">대표</span>' : '') +
+          '<button type="button" class="strip-x" data-del-photo="' + i + '" data-photo-key="' + key + '" aria-label="사진 삭제">✕</button>' +
+          '</span>';
+      }).join('') +
+        '<button type="button" class="strip-add" data-add-photo="' + key + '" aria-label="사진 추가">＋</button>';
     });
+
+    var before = photosOfDraft('before');
+    var after = photosOfDraft('after');
     var ov = GL.$('.photo-slot[data-slot="after"] .slot-overlay');
-    var bar = el.overlayBar;
-    var hasBoth = !!(draft.before && draft.after);
-    bar.hidden = !hasBoth;
+    var hasBoth = !!(before.length && after.length);
+    if (el.overlayBar) el.overlayBar.hidden = !hasBoth;
     if (ov) {
       if (hasBoth && el.formOverlay.checked) {
-        ov.src = draft.before;
+        ov.src = before[0].thumb || before[0].full;
         ov.hidden = false;
         ov.style.opacity = String(Number(el.formOverlayRange.value) / 100);
       } else {
@@ -519,20 +562,58 @@ window.App = (function () {
         ov.removeAttribute('src');
       }
     }
-    if (!hasBoth) el.formOverlay.checked = false;
+    if (!hasBoth && el.formOverlay) el.formOverlay.checked = false;
   }
 
-  function setPhoto(key, photo) {
-    if (key === 'before') {
-      draft.before = photo.full;
-      draft.beforeThumb = photo.thumb;
-    } else {
-      draft.after = photo.full;
-      draft.afterThumb = photo.thumb;
-    }
+  function addPhotos(key, photos) {
+    if (!draft || !photos || !photos.length) return 0;
+    var list = photosOfDraft(key);
+    photos.forEach(function (p) { list.push({ full: p.full, thumb: p.thumb }); });
     renderPhotoSlots();
     scheduleDraft();
-    GL.toast(key === 'before' ? '비포 사진을 넣었어요' : '애프터 사진을 넣었어요');
+    return photos.length;
+  }
+
+  function removePhoto(key, idx) {
+    var list = photosOfDraft(key);
+    if (idx < 0 || idx >= list.length) return;
+    list.splice(idx, 1);
+    renderPhotoSlots();
+    scheduleDraft();
+    GL.toast('사진을 뺐어요');
+  }
+
+  function promotePhoto(key, idx) {
+    var list = photosOfDraft(key);
+    if (idx <= 0 || idx >= list.length) return;
+    var p = list.splice(idx, 1)[0];
+    list.unshift(p);
+    renderPhotoSlots();
+    scheduleDraft();
+    GL.toast('대표 사진으로 정했어요');
+  }
+
+  /* 앨범에서 여러 장 골라 한 번에 더한다 */
+  function addFilesToSlot(key, files) {
+    var list = Array.prototype.slice.call(files || []).filter(function (f) {
+      return f && /^image\//.test(f.type || '');
+    });
+    if (!list.length) { GL.toast('사진 파일이 아니에요'); return; }
+    // 한 장씩 순서대로 줄여서 넣는다 (많이 고르면 메모리를 아끼기 위해)
+    list.reduce(function (chain, file) {
+      return chain.then(function () {
+        return GL.photoFromFile(file).then(function (p) { addPhotos(key, [p]); });
+      }).catch(function () {});
+    }, Promise.resolve()).then(function () {
+      GL.toast(list.length > 1 ? '사진 ' + list.length + '장을 넣었어요' : (key === 'before' ? '비포 사진을 넣었어요' : '애프터 사진을 넣었어요'));
+    });
+  }
+
+  function openPhotoPicker(key) {
+    if (!draft) return;
+    pendingSlot = key;
+    el.fileAlbum.value = '';
+    el.fileAlbum.click();
   }
 
   function readFormFields() {
@@ -557,7 +638,7 @@ window.App = (function () {
   function saveForm() {
     if (!draft) return;
     readFormFields();
-    if (!draft.before && !draft.after && !draft.name) {
+    if (!photosOfDraft('before').length && !photosOfDraft('after').length && !draft.name) {
       GL.confirm({ title: '그대로 저장할까요?', message: '사진과 이름이 모두 비어 있어요. 내용을 조금 더 채우면 기록이 더 보기 좋아요.', okText: '저장' }).then(function (ok) {
         if (ok) persistForm();
       });
@@ -568,6 +649,8 @@ window.App = (function () {
 
   function persistForm() {
     var now = Date.now();
+    var beforeList = photosOfDraft('before');
+    var afterList = photosOfDraft('after');
     var rec = {
       id: draft.id || GL.uid(),
       date: draft.date,
@@ -585,10 +668,13 @@ window.App = (function () {
       specialNotes: draft.specialNotes,
       improvements: draft.improvements || '',
       best: !!draft.best,
-      before: draft.before,
-      after: draft.after,
-      beforeThumb: draft.beforeThumb,
-      afterThumb: draft.afterThumb,
+      beforePhotos: beforeList.map(function (p) { return { full: p.full, thumb: p.thumb }; }),
+      afterPhotos: afterList.map(function (p) { return { full: p.full, thumb: p.thumb }; }),
+      /* 첫 장은 대표 사진으로 기존 필드에도 같이 넣어 둔다 (홈·목록·비교 카드·백업 호환) */
+      before: beforeList.length ? beforeList[0].full : null,
+      after: afterList.length ? afterList[0].full : null,
+      beforeThumb: beforeList.length ? beforeList[0].thumb : null,
+      afterThumb: afterList.length ? afterList[0].thumb : null,
       beforeT: draft.beforeT,
       afterT: draft.afterT,
       layout: draft.layout,
@@ -613,6 +699,61 @@ window.App = (function () {
   }
 
   /* ---------- detail ---------- */
+  function photosHtml(rec) {
+    var before = GL.photoList(rec, 'before');
+    var after = GL.photoList(rec, 'after');
+    if (before.length <= 1 && after.length <= 1) {
+      function fig(p, label) {
+        if (!p) {
+          return '<figure><div class="no-photo">사진 없음</div><figcaption>' + label + '</figcaption></figure>';
+        }
+        return '<figure data-view="1" data-key="' + label.toLowerCase() + '" data-idx="0">' +
+          '<img src="' + p.thumb + '" alt="' + label + ' 사진" /><figcaption>' + label + '</figcaption></figure>';
+      }
+      return '<div class="detail-photos">' + fig(before[0], 'BEFORE') + fig(after[0], 'AFTER') + '</div>';
+    }
+    function group(list, label) {
+      if (!list.length) return '';
+      return '<div class="dpg">' +
+        '<div class="dpg-head"><span class="dpg-label">' + label + '</span>' +
+        '<span class="dpg-count">' + list.length + '장</span></div>' +
+        '<div class="dpg-grid">' + list.map(function (p, i) {
+          return '<figure data-view="1" data-key="' + label.toLowerCase() + '" data-idx="' + i + '">' +
+            '<img src="' + p.thumb + '" alt="' + label + ' 사진 ' + (i + 1) + '" loading="lazy" />' +
+            (i === 0 && list.length > 1 ? '<span class="dpg-rep">대표</span>' : '') + '</figure>';
+        }).join('') + '</div></div>';
+    }
+    return '<div class="detail-photo-groups">' + group(before, 'BEFORE') + group(after, 'AFTER') + '</div>';
+  }
+
+  function openViewer(list, idx) {
+    if (!list || !list.length) return;
+    viewerList = list;
+    viewerIdx = GL.clamp(idx || 0, 0, list.length - 1);
+    showViewer();
+    if (el.photoViewer) el.photoViewer.hidden = false;
+  }
+
+  function showViewer() {
+    if (!viewerList.length) return;
+    var p = viewerList[viewerIdx] || {};
+    if (el.pvImg) el.pvImg.src = p.full || p.thumb;
+    if (el.pvCount) el.pvCount.textContent = (viewerIdx + 1) + ' / ' + viewerList.length;
+    if (el.pvPrev) el.pvPrev.disabled = viewerIdx <= 0;
+    if (el.pvNext) el.pvNext.disabled = viewerIdx >= viewerList.length - 1;
+  }
+
+  function stepViewer(d) {
+    if (!viewerList.length) return;
+    viewerIdx = GL.clamp(viewerIdx + d, 0, viewerList.length - 1);
+    showViewer();
+  }
+
+  function closeViewer() {
+    if (el.photoViewer) el.photoViewer.hidden = true;
+    if (el.pvImg) el.pvImg.removeAttribute('src');
+  }
+
   function openDetail(id, opts) {
     opts = opts || {};
     DB.get(id).then(function (rec) {
@@ -624,13 +765,8 @@ window.App = (function () {
   }
 
   function renderDetail(rec) {
+    detailRecord = rec;
     el.dTitle.textContent = rec.name || '미용 기록';
-    function fig(src, label) {
-      if (!src) {
-        return '<figure><div class="no-photo">사진 없음</div><figcaption>' + label + '</figcaption></figure>';
-      }
-      return '<figure><img src="' + src + '" alt="' + label + ' 사진" /><figcaption>' + label + '</figcaption></figure>';
-    }
     var rows = '';
     function row(k, v) {
       if (v === null || v === undefined || v === '') return;
@@ -661,7 +797,7 @@ window.App = (function () {
       rows += '<div class="info-block improve"><span class="k">보완해야 할 점</span><span class="v">' + GL.esc(improveOf(rec)) + '</span></div>';
     }
     el.detailBody.innerHTML =
-      '<div class="detail-photos">' + fig(rec.beforeThumb || rec.before, 'BEFORE') + fig(rec.afterThumb || rec.after, 'AFTER') + '</div>' +
+      photosHtml(rec) +
       '<div class="detail-head">' +
       '<div class="detail-name-row"><div class="detail-name">' + GL.esc(rec.name || '이름 없음') +
       (rec.best ? '<span class="best-badge">★ 베스트</span>' : '') + '</div>' +
@@ -845,37 +981,56 @@ window.App = (function () {
     if (el.btnFilterReset) el.btnFilterReset.addEventListener('click', resetFilters);
     if (el.btnNoResultReset) el.btnNoResultReset.addEventListener('click', resetFilters);
 
-    // photo slots: 칸을 누르면 앨범에서 선택, 가이드 촬영은 아래 버튼으로
-    GL.$$('.photo-slot').forEach(function (slotEl) {
-      var key = slotEl.dataset.slot;
-      slotEl.addEventListener('click', function (e) {
-        var btn = e.target.closest('[data-act]');
-        if (btn && btn.dataset.act === 'clear') {
-          if (key === 'before') { draft.before = null; draft.beforeThumb = null; }
-          else { draft.after = null; draft.afterThumb = null; }
-          renderPhotoSlots();
-          scheduleDraft();
+    // 사진 칸: 칸이나 ＋를 누르면 앨범에서 여러 장 선택, 썸네일 ✕는 한 장 삭제, 썸네일 누르면 대표 사진
+    if (el.photoGrid) {
+      el.photoGrid.addEventListener('click', function (e) {
+        if (!draft) return;
+        var del = e.target.closest('[data-del-photo]');
+        if (del) {
+          e.preventDefault();
+          e.stopPropagation();
+          removePhoto(del.dataset.photoKey, Number(del.dataset.delPhoto));
           return;
         }
-        if (!e.target.closest('.slot-frame')) return;
-        pendingSlot = key;
-        el.fileAlbum.value = '';
-        el.fileAlbum.click();
+        var add = e.target.closest('[data-add-photo]');
+        if (add) {
+          e.preventDefault();
+          openPhotoPicker(add.dataset.addPhoto);
+          return;
+        }
+        var item = e.target.closest('.strip-item');
+        if (item) {
+          promotePhoto(item.dataset.photoKey, Number(item.dataset.photoIdx));
+          return;
+        }
+        var frame = e.target.closest('.slot-frame');
+        if (frame) {
+          var slotEl = frame.closest('.photo-slot');
+          if (slotEl) openPhotoPicker(slotEl.dataset.slot);
+        }
       });
-    });
+      el.photoGrid.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        var item = e.target.closest('.strip-item');
+        if (!item) return;
+        e.preventDefault();
+        promotePhoto(item.dataset.photoKey, Number(item.dataset.photoIdx));
+      });
+    }
 
     GL.$$('[data-guide]').forEach(function (b) {
       b.addEventListener('click', function () {
         var key = b.dataset.guide;
+        var beforeList = draft ? photosOfDraft('before') : [];
         Camera.open({
           title: key === 'before' ? '비포 가이드 촬영' : '애프터 가이드 촬영',
-          overlaySrc: key === 'after' && draft.before ? draft.before : null,
+          overlaySrc: key === 'after' && beforeList.length ? beforeList[0].full : null,
           onCapture: function (dataUrl) {
-            GL.photoFromDataURL(dataUrl).then(function (p) { setPhoto(key, p); })
+            GL.photoFromDataURL(dataUrl).then(function (p) { addPhotos(key, [p]); })
               .catch(function () { GL.toast('사진을 처리하지 못했어요'); });
           },
           onFile: function (file) {
-            GL.photoFromFile(file).then(function (p) { setPhoto(key, p); })
+            GL.photoFromFile(file).then(function (p) { addPhotos(key, [p]); })
               .catch(function () { GL.toast('사진을 처리하지 못했어요'); });
           }
         });
@@ -883,13 +1038,9 @@ window.App = (function () {
     });
 
     el.fileAlbum.addEventListener('change', function () {
-      var f = el.fileAlbum.files && el.fileAlbum.files[0];
-      if (!f) return;
-      GL.photoFromFile(f).then(function (p) {
-        setPhoto(pendingSlot, p);
-      }).catch(function () {
-        GL.toast('사진을 읽지 못했어요');
-      });
+      var files = el.fileAlbum.files;
+      if (!files || !files.length) return;
+      addFilesToSlot(pendingSlot, files);
     });
 
     el.formOverlay.addEventListener('change', renderPhotoSlots);
@@ -897,6 +1048,35 @@ window.App = (function () {
       var ov = GL.$('.photo-slot[data-slot="after"] .slot-overlay');
       if (ov && !ov.hidden) ov.style.opacity = String(Number(el.formOverlayRange.value) / 100);
     });
+
+    /* 상세 사진 크게 보기 */
+    if (el.detailBody) {
+      el.detailBody.addEventListener('click', function (e) {
+        var fig = e.target.closest('[data-view]');
+        if (!fig || !detailRecord) return;
+        var rec = detailRecord;
+        var all = [];
+        ['before', 'after'].forEach(function (k) {
+          GL.photoList(rec, k).forEach(function (p) { all.push({ key: k, p: p }); });
+        });
+        var start = 0;
+        var key = fig.dataset.key;
+        if (key) {
+          for (var i = 0; i < all.length; i++) {
+            if (all[i].key === key) { start = i + Number(fig.dataset.idx || 0); break; }
+          }
+        }
+        openViewer(all.map(function (x) { return x.p; }), start);
+      });
+    }
+    if (el.pvClose) el.pvClose.addEventListener('click', closeViewer);
+    if (el.pvPrev) el.pvPrev.addEventListener('click', function () { stepViewer(-1); });
+    if (el.pvNext) el.pvNext.addEventListener('click', function () { stepViewer(1); });
+    if (el.photoViewer) {
+      el.photoViewer.addEventListener('click', function (e) {
+        if (e.target === el.photoViewer || e.target.classList.contains('pv-stage')) closeViewer();
+      });
+    }
 
     el.fTags.addEventListener('click', function (e) {
       var b = e.target.closest('[data-tag]');
@@ -968,6 +1148,10 @@ window.App = (function () {
         });
         draft.id = null;
         draft.tags = (d.tags || []).slice();
+        draft.beforePhotos = GL.photoList(d, 'before');
+        draft.afterPhotos = GL.photoList(d, 'after');
+        draft.before = null; draft.after = null;
+        draft.beforeThumb = null; draft.afterThumb = null;
         pendingDraft = null;
         fillForm();
         el.draftBanner.hidden = true;
@@ -1026,7 +1210,12 @@ window.App = (function () {
 
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
+        if (el.photoViewer && !el.photoViewer.hidden) { closeViewer(); return; }
         if (!GL.$('#cameraModal').hidden) Camera.close();
+      }
+      if (el.photoViewer && !el.photoViewer.hidden) {
+        if (e.key === 'ArrowLeft') stepViewer(-1);
+        if (e.key === 'ArrowRight') stepViewer(1);
       }
     });
   }
@@ -1063,7 +1252,7 @@ window.App = (function () {
     try { theme = localStorage.getItem('miyonglog.theme') || 'white'; } catch (e) {}
     setTheme(theme, false);
     bind();
-    if (el.appVersion) el.appVersion.textContent = 'v1.3.7';
+    if (el.appVersion) el.appVersion.textContent = 'v1.3.8';
 
     // iOS 홈 화면 추가 안내
     try {

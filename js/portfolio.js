@@ -96,12 +96,14 @@ window.Portfolio = (function () {
   function renderList() {
     if (!el.pfList) return;
     el.pfList.innerHTML = records.map(function (r) {
-      var thumb = r.afterThumb || r.beforeThumb || r.after || r.before || '';
+      var thumb = GL.primaryThumb(r);
+      var extra = GL.photoCount(r, 'before') + GL.photoCount(r, 'after');
       var photo = thumb
         ? '<img src="' + thumb + '" alt="" loading="lazy" />'
         : '<span class="pf-ph">' + GL.iconSvg('image') + '</span>';
       var meta = [GL.fmtDateSimple(r.date), r.breed,
         r.duration ? GL.fmtMinutes(r.duration) : ''].filter(Boolean).join(' · ');
+      if (extra > 2) meta += ' · 사진 ' + extra + '장';
       return '<label class="pf-row' + (sel[r.id] ? ' on' : '') + '">' +
         '<input type="checkbox" data-pf-sel="' + GL.esc(r.id) + '"' + (sel[r.id] ? ' checked' : '') + ' />' +
         '<span class="pf-thumb">' + photo + '</span>' +
@@ -186,20 +188,30 @@ window.Portfolio = (function () {
     c.save();
     rr(c, rect.x, rect.y, rect.w, rect.h, opts.radius || 30);
     c.clip();
-    if (img) {
+    c.fillStyle = p.card;
+    c.fillRect(rect.x, rect.y, rect.w, rect.h);
+    if (img && img.naturalWidth) {
       var iw = img.naturalWidth, ih = img.naturalHeight;
-      var s0 = Math.max(rect.w / iw, rect.h / ih);
+      var fit = opts.fit || 'cover';
+      if (fit === 'auto') {
+        // 칸 모양과 사진 모양이 크게 다르면(파노라마 등) 잘리지 않게 맞춰 넣고,
+        // 보통은 칸을 가득 채운다
+        var arCell = rect.w / rect.h, arImg = iw / ih;
+        fit = Math.abs(Math.log(arCell / arImg)) > 0.9 ? 'contain' : 'cover';
+      }
+      var s0 = fit === 'contain'
+        ? Math.min(rect.w / iw, rect.h / ih)
+        : Math.max(rect.w / iw, rect.h / ih);
       var zoom = (t && t.zoom) || 1;
       var sc = s0 * zoom;
       var dw = iw * sc, dh = ih * sc;
       var cx = rect.x + rect.w / 2 + ((t && t.x) || 0) * rect.w;
       var cy = rect.y + rect.h / 2 + ((t && t.y) || 0) * rect.h;
-      c.fillStyle = p.card;
-      c.fillRect(rect.x, rect.y, rect.w, rect.h);
+      // 세로로 잘리는 그리드 칸은 위쪽(머리)을 살짝 살린다
+      var bias = opts.bias || 0;
+      if (bias && dh > rect.h) cy -= (dh - rect.h) * bias;
       c.drawImage(img, cx - dw / 2, cy - dh / 2, dw, dh);
     } else {
-      c.fillStyle = p.card;
-      c.fillRect(rect.x, rect.y, rect.w, rect.h);
       c.fillStyle = p.sub;
       c.font = '400 34px ' + FONT;
       c.textAlign = 'center';
@@ -227,6 +239,39 @@ window.Portfolio = (function () {
     c.lineWidth = 2;
     c.stroke();
     c.restore();
+  }
+
+  /* 한 영역(비포/애프터)에 담긴 사진 여려 장을 고르게 배치한 칸들을 계산한다.
+     1장이면 크게 1장, 2장은 2열, 3~4장은 2x2, 그 이상은 3열 그리드. */
+  function gridRects(x, y, w, h, n, gap, centerLast) {
+    if (n <= 0) return [];
+    if (n === 1) return [{ x: x, y: y, w: w, h: h }];
+    var cols, rows;
+    if (n === 2) {
+      // 넓은 자리면 나란히 2열, 세로로 긴 자리(반쪽 칸)면 위아래 두 줄 — 사진이 덜 잘린다
+      if (w / h >= 1.05) { cols = 2; rows = 1; } else { cols = 1; rows = 2; }
+    } else if (n <= 4) { cols = 2; rows = 2; }
+    else { cols = 3; rows = Math.ceil(n / 3); }
+    var cw = (w - gap * (cols - 1)) / cols;
+    var ch = (h - gap * (rows - 1)) / rows;
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var row = Math.floor(i / cols), col = i % cols;
+      var inRow = Math.min(cols, n - row * cols);
+      var rowW = inRow * cw + (inRow - 1) * gap;
+      var rowX = centerLast ? x + (w - rowW) / 2 : x;   // 마지막 줄이 덜 채워졌을 때
+      out.push({ x: rowX + col * (cw + gap), y: y + row * (ch + gap), w: cw, h: ch });
+    }
+    return out;
+  }
+
+  function drawPhotoBlock(c, x, y, w, h, list, t, label, opts) {
+    opts = opts || {};
+    var rects = gridRects(x, y, w, h, list.length, 24, opts.centerLast !== false);
+    rects.forEach(function (rect, i) {
+      photoPanel(c, rect, list[i], i === 0 ? t : null, i === 0 ? label : '',
+        { radius: rects.length === 1 ? 30 : 24, fit: 'auto', bias: 0.3 });
+    });
   }
 
   function brand(c, s, x, y, size, color, right) {
@@ -300,7 +345,7 @@ window.Portfolio = (function () {
     // 사진 띠 (최대 3장)
     var shots = [];
     list.forEach(function (r) {
-      var src = r.after || r.afterThumb || r.before || r.beforeThumb;
+      var src = GL.photoThumb(r, 'after') || GL.photoThumb(r, 'before');
       if (src && shots.indexOf(src) < 0) shots.push(src);
     });
     shots = shots.slice(0, 3);
@@ -336,9 +381,11 @@ window.Portfolio = (function () {
     c.restore();
   }
 
-  function drawRecord(c, sc, s, images, pageNo, pageTotal) {
+  function drawRecord(c, sc, s, photos, pageNo, pageTotal) {
     var p = pal();
     var r = s.rec;
+    var beforeList = (photos && photos.before) || [];
+    var afterList = (photos && photos.after) || [];
     c.save();
     c.scale(sc, sc);
 
@@ -386,22 +433,41 @@ window.Portfolio = (function () {
       });
     }
 
-    // 비포 · 애프터
+    // 비포 · 애프터 — 없는 쪽은 빈 자리를 차지하지 않는다
     var top = 430;
     var gap = 26;
-    var w = (PW - PAD * 2 - gap) / 2;
-    var h = 730;
-    var before = { x: PAD, y: top, w: w, h: h };
-    var after = { x: PAD + w + gap, y: top, w: w, h: h };
-    photoPanel(c, before, images.before, r.beforeT, 'BEFORE');
-    photoPanel(c, after, images.after, r.afterT, 'AFTER');
+    var fullW = PW - PAD * 2;
+    var halfW = (fullW - gap) / 2;
+    var photoH = 730;
+    var hasBefore = beforeList.length > 0;
+    var hasAfter = afterList.length > 0;
+    var emptyPhotos = !hasBefore && !hasAfter;
+
+    if (hasBefore && hasAfter) {
+      if (beforeList.length === 1 && afterList.length === 1) {
+        // 한 장씩이면 지금처럼 반반 크게
+        photoPanel(c, { x: PAD, y: top, w: halfW, h: photoH }, beforeList[0], r.beforeT, 'BEFORE');
+        photoPanel(c, { x: PAD + halfW + gap, y: top, w: halfW, h: photoH }, afterList[0], r.afterT, 'AFTER');
+      } else {
+        drawPhotoBlock(c, PAD, top, halfW, photoH, beforeList, r.beforeT, 'BEFORE', { centerLast: false });
+        drawPhotoBlock(c, PAD + halfW + gap, top, halfW, photoH, afterList, r.afterT, 'AFTER', { centerLast: false });
+      }
+    } else if (hasAfter) {
+      // 비포가 없으면 애프터 사진만 페이지를 넓게 쓴다 (1장=크게, 2장=2열, 3~4장=2x2, 그 이상=3열)
+      drawPhotoBlock(c, PAD, top, fullW, photoH, afterList, r.afterT, 'AFTER');
+    } else if (hasBefore) {
+      drawPhotoBlock(c, PAD, top, fullW, photoH, beforeList, r.beforeT, 'BEFORE');
+    } else {
+      photoPanel(c, { x: PAD, y: top, w: halfW, h: photoH }, null, null, 'BEFORE');
+      photoPanel(c, { x: PAD + halfW + gap, y: top, w: halfW, h: photoH }, null, null, 'AFTER');
+    }
 
     // 메모 · (선택) 강아지 특이사항
     var showSpecial = includeSpecial && !!specialOf(r).trim();
     var areaBottom = PH - 130;
     var specialH = showSpecial ? 142 : 0;
     var memoBottom = areaBottom - specialH;
-    var y = top + h + 84;
+    var y = top + photoH + 84;
     if (r.memo) {
       c.fillStyle = p.accent;
       c.font = '400 26px ' + FONT;
@@ -409,6 +475,7 @@ window.Portfolio = (function () {
       y += 56;
       c.fillStyle = p.ink;
       c.font = '400 34px ' + FONT;
+      // 사진이 큰 자리를 다 쓰는 경우엔 메모가 넘치지 않게 줄 수를 줄인다
       var maxLines = Math.min(6, Math.max(1, Math.floor((memoBottom - y) / 52)));
       wrapText(c, r.memo, PW - PAD * 2, maxLines).forEach(function (line) {
         c.fillText(line, PAD, y);
@@ -467,7 +534,7 @@ window.Portfolio = (function () {
     var p = pal();
     var shots = [];
     selected().forEach(function (r) {
-      var src = r.after || r.afterThumb || r.before || r.beforeThumb;
+      var src = GL.photoThumb(r, 'after') || GL.photoThumb(r, 'before');
       if (src && shots.indexOf(src) < 0) shots.push(src);
     });
     return Promise.all(shots.slice(0, 3).map(function (src) {
@@ -503,14 +570,16 @@ window.Portfolio = (function () {
       });
     }
     var r = pg.rec;
-    var imgs = { before: null, after: null };
+    var beforeSrc = GL.photoList(r, 'before').map(function (p) { return p.full || p.thumb; });
+    var afterSrc = GL.photoList(r, 'after').map(function (p) { return p.full || p.thumb; });
     return Promise.all([
-      loadImg(r.before || r.beforeThumb),
-      loadImg(r.after || r.afterThumb)
+      Promise.all(beforeSrc.map(loadImg)),
+      Promise.all(afterSrc.map(loadImg))
     ]).then(function (res) {
-      imgs.before = res[0];
-      imgs.after = res[1];
-      drawRecord(c, scale, pg, imgs, clampPage(pageIndex) + 1, pageTotal);
+      drawRecord(c, scale, pg, {
+        before: res[0].filter(Boolean),
+        after: res[1].filter(Boolean)
+      }, clampPage(pageIndex) + 1, pageTotal);
     });
   }
 
