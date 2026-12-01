@@ -341,7 +341,12 @@ window.App = (function () {
   function scheduleDraft() {
     if (!draft || draft.id) return;
     clearTimeout(draftTimer);
-    draftTimer = setTimeout(function () { writeDraft(true); }, 700);
+    // 사진이 많이 담겨 임시저장 내용이 커지면(수 MB) 저장 간격을 늘려 타이핑이 끌리지 않게 한다
+    var heavy = 0;
+    ['before', 'after'].forEach(function (k) {
+      (photosOfDraft(k) || []).forEach(function (p) { heavy += (p.full || '').length; });
+    });
+    draftTimer = setTimeout(function () { writeDraft(true); }, heavy > 2 * 1024 * 1024 ? 2500 : 700);
   }
 
   /* ---------- 미용 스타일 / 관리 내용 ---------- */
