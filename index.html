@@ -208,6 +208,11 @@
         </div>
 
         <div class="timer-card">
+          <label class="timer-dog" for="timerDogName">
+            <span class="td-label">이번 강아지</span>
+            <input type="text" id="timerDogName" maxlength="20" autocomplete="off"
+              placeholder="예: 모카 / 3번" aria-label="이번 강아지 이름 (선택)" />
+          </label>
           <div class="timer-group" id="timerGroup">초벌</div>
           <div class="ring" id="timerRing">
             <svg class="ring-svg" viewBox="0 0 200 200" aria-hidden="true">
@@ -261,7 +266,7 @@
           <h3>오늘 타이머 완료</h3>
           <p id="timerSummaryLine">계획 95분 · 실제 0분</p>
           <div id="timerSummaryList" class="summary-list"></div>
-          <button class="btn primary block" type="button" id="btnTimerToRecord">이 시간으로 기록 남기기</button>
+          <button class="btn primary block" type="button" id="btnTimerToRecord">미용 기록에 넣기</button>
         </div>
 
         <div class="section-head">
@@ -294,7 +299,7 @@
           <h2>저장된 타이머 기록</h2>
           <button class="text-btn" type="button" id="btnTimerHistoryMore" hidden>전체 보기</button>
         </div>
-        <p class="hint" id="timerHistoryHint">저장을 누르면 잰 시간이 이 기기에 보관돼요. 완료하면 자동으로도 한 번 저장해요.</p>
+        <p class="hint" id="timerHistoryHint">한 마리마다 한 건으로, 초벌·재벌 같은 파트별로 펼쳐서 보관해요. 저장을 누르거나 일시정지·완료하면 자동으로 저장돼요.</p>
         <div class="timer-history" id="timerHistory" aria-live="polite"></div>
         <div class="th-empty" id="timerHistoryEmpty">
           <p>아직 저장한 타이머 기록이 없어요.</p>
@@ -357,7 +362,7 @@
 
         <div class="card info-card">
           <div class="info-brand" aria-hidden="true"><span data-icon="paw"></span><span class="kitty-only" data-icon="cat"></span></div>
-          <p class="info-title">Grooming Diary <span class="muted" id="appVersion">v1.3.4</span></p>
+          <p class="info-title">Grooming Diary <span class="muted" id="appVersion">v1.3.5</span></p>
           <p class="hint">비포·애프터 기록, 비교 카드, 초벌 타이머, 포트폴리오 PDF를 한 곳에 담았어요. 사진은 서버로 보내지 않아요.</p>
         </div>
       </div>

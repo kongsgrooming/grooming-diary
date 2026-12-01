@@ -5,7 +5,11 @@
        [다음]을 눌러야 다음 켜진 단계로 넘어간다 (기록용)
    · 단계별 ON/OFF 스위치: 오늘 하지 않는 단계는 끄고 필요한 단계만 잰다 (localStorage 저장)
    · 화면이 꺼지거나 앱을 벗어나도 시간이 이어지도록 Date.now() 타임스탬프와
-     localStorage 세션(miyonglog.timer.session)으로 경과를 계산한다. */
+     localStorage 세션(miyonglog.timer.session)으로 경과를 계산한다.
+   · 저장은 한 마리(sessionId)당 한 건: 초벌·목욕·드라이·재벌·마무리에서 잰 시간이
+     모두 그 한 건 안에 파트별(groups)로 묶여 함께 보관되고, 화면에도 파트 총 시간
+     아래 세부 단계가 촤라락 펼쳐진 채로 보인다. (v1.3.4 이전 기록은 steps에서
+     groups를 계산해 똑같이 파트별로 보여 준다.) */
 window.Timer = (function () {
   var STORE_MIN = 'miyonglog.timer.minutes';
   var STORE_OPT = 'miyonglog.timer.options';
@@ -13,6 +17,7 @@ window.Timer = (function () {
   var STORE_MODE = 'miyonglog.timer.mode';
   var STORE_SESSION = 'miyonglog.timer.session';
   var STORE_HISTORY = 'miyonglog.timer.history';
+  var STORE_DOG = 'miyonglog.timer.dog';
   var HISTORY_MAX = 40;
   var HISTORY_SHOWN = 6;
 
@@ -29,6 +34,9 @@ window.Timer = (function () {
     { id: 'finish', group: '마무리', name: '마무리', tip: '정리와 사진 촬영', def: 10 }
   ];
 
+  /* 파트 묶음 순서 — BASE의 group 순서를 그대로 쓴다 */
+  var GROUP_ORDER = ['초벌', '목욕 · 드라이', '재벌', '마무리'];
+
   var steps = [];
   var opts = { voice: true, beep: true, vibe: true, wake: true };
   var state = {
@@ -42,7 +50,8 @@ window.Timer = (function () {
     actual: {},        // 단계 id → 실제 소요 시간 (ms)
     done: {},          // 단계 id → 완료 여부
     alerted: false,
-    sessionId: ''      // 이번 타이머 한 판의 id (저장 기록 중복 방지)
+    sessionId: '',     // 이번 타이머 한 판의 id (저장 기록 중복 방지)
+    dogName: ''        // 이번 강아지 이름 (선택) — 저장 기록 제목·미용 기록 이름 칸에 쓰인다
   };
   var el = {};
   var ticker = null;
@@ -99,6 +108,23 @@ window.Timer = (function () {
     try { localStorage.setItem(STORE_MODE, state.mode); } catch (e) {}
   }
 
+  /* 이번 강아지 이름은 잠시 앱을 벗어났다 와도 남아 있게 따로 기억해 둔다 (리셋하면 지움) */
+  function saveDog() {
+    try { localStorage.setItem(STORE_DOG, JSON.stringify({ v: state.dogName || '', at: nowMs() })); } catch (e) {}
+  }
+
+  function loadDog() {
+    try {
+      var d = JSON.parse(localStorage.getItem(STORE_DOG) || 'null');
+      if (d && typeof d.v === 'string' && d.v && nowMs() - (Number(d.at) || 0) < 6 * 3600 * 1000) return d.v;
+    } catch (e) {}
+    return '';
+  }
+
+  function clearDog() {
+    try { localStorage.removeItem(STORE_DOG); } catch (e) {}
+  }
+
   function saveOptions() {
     try { localStorage.setItem(STORE_OPT, JSON.stringify(opts)); } catch (e) {}
   }
@@ -123,9 +149,10 @@ window.Timer = (function () {
 
   function saveSession(now) {
     var snap = {
-      v: 3,
+      v: 4,
       sessionId: state.sessionId,
       mode: state.mode,
+      dogName: state.dogName || '',
       index: state.index,
       stepId: steps[state.index] ? steps[state.index].id : null,
       running: !!state.running,
@@ -152,6 +179,8 @@ window.Timer = (function () {
     /* 시간재기 모드는 자동 종료가 없어 세션이 계속 살아 있다.
        12시간 넘게 지난 세션은 지난 미용의 기록이므로 새로 시작한다. */
     if (typeof raw.sessionId === 'string' && raw.sessionId) state.sessionId = raw.sessionId;
+    state.dogName = typeof raw.dogName === 'string' ? raw.dogName.slice(0, 20) : '';
+    if (el.timerDogName) el.timerDogName.value = state.dogName;
     var rawMode = raw.mode === 'free' ? 'free' : 'goal';
     var savedAt = Number(raw.updatedAt) || 0;
     if (rawMode === 'free' && (!savedAt || now - savedAt > 12 * 3600 * 1000)) {
@@ -308,7 +337,8 @@ window.Timer = (function () {
       'btnTimerDefault', 'tVoice', 'tBeep', 'tVibe', 'tWake', 'btnSoundTest',
       'timerMode', 'timerModeHint', 'timerStepHint', 'btnTimerSave', 'timerSaveHint',
       'timerSavedNote', 'timerSavedText', 'btnTimerSavedToRecord',
-      'timerHistory', 'timerHistoryEmpty', 'btnTimerHistoryMore', 'timerHistoryHint'].forEach(function (id) {
+      'timerHistory', 'timerHistoryEmpty', 'btnTimerHistoryMore', 'timerHistoryHint',
+      'timerDogName'].forEach(function (id) {
       el[id] = document.getElementById(id);
     });
   }
@@ -538,7 +568,7 @@ window.Timer = (function () {
 
     el.timerStartLabel.textContent = state.running
       ? '일시정지'
-      : (state.finished ? '다시 시작' : (state.elapsed > 0 ? '계속' : '시작'));
+      : (state.finished ? '새 마리 재기' : (state.elapsed > 0 ? '계속' : '시작'));
     var iconHost = el.btnTimerStart.querySelector('[data-icon]');
     if (iconHost) {
       iconHost.dataset.icon = state.running ? 'pause' : 'play';
@@ -547,7 +577,7 @@ window.Timer = (function () {
     }
 
     if (state.finished) {
-      el.timerNote.textContent = '수고했어요. 단계별 시간을 확인해 보세요.';
+      el.timerNote.textContent = '수고했어요. 파트별 시간을 확인해 보세요.';
     } else if (state.running) {
       el.timerNote.textContent = free
         ? s.name + ' 재는 중 · 다 됐으면 다음을 눌러요.'
@@ -583,14 +613,59 @@ window.Timer = (function () {
     el.timerSummaryLine.textContent = free
       ? '총 ' + fmtDur(totalActual())
       : '계획 ' + totalPlanned() + '분 · 실제 ' + fmtDur(totalActual());
-    var html = '';
-    steps.forEach(function (s) {
-      if (!s.on) return;
-      var act = state.actual[s.id] ? GL.fmtClock(state.actual[s.id] / 1000) : '-';
-      html += '<div class="s-row"><span>' + GL.esc(s.name) + '</span><b>' + act +
-        (free ? '' : ' / ' + s.min + '분') + '</b></div>';
+    var snap = snapshotNow();
+    el.timerSummaryList.innerHTML = groupsHtml(snap.groups);
+  }
+
+  /* ---------- 파트(groups) 묶음 ----------
+     초벌 · 목욕 · 드라이 · 재벌 · 마무리 순서로 묶고,
+     파트 총 시간 아래에 세부 단계를 촤라락 펼쳐 보여 준다.
+     단계가 하나뿐이고 그 이름이 파트명과 같으면(목욕 · 드라이, 마무리) 한 줄로 끝낸다. */
+  function groupOrder(name) {
+    var i = GROUP_ORDER.indexOf(name);
+    return i < 0 ? GROUP_ORDER.length : i;
+  }
+
+  function groupOfStep(id) {
+    var hit = null;
+    BASE.forEach(function (s) { if (s.id === id) hit = s.group; });
+    return hit;
+  }
+
+  function groupSteps(list) {
+    var map = {};
+    var order = [];
+    (list || []).forEach(function (s) {
+      if (!s || !s.ms) return;
+      var g = s.group || groupOfStep(s.id) || '기타';
+      if (!map[g]) { map[g] = { name: g, ms: 0, steps: [] }; order.push(g); }
+      map[g].ms += s.ms;
+      map[g].steps.push({ id: s.id, name: s.name, ms: s.ms, planned: s.planned });
     });
-    el.timerSummaryList.innerHTML = html;
+    order.sort(function (a, b) { return groupOrder(a) - groupOrder(b); });
+    return order.map(function (g) { return map[g]; });
+  }
+
+  function groupSingleLine(g) {
+    return g.steps.length === 1 && g.steps[0].name === g.name;
+  }
+
+  function groupStepsText(g) {
+    return g.steps.map(function (s) { return s.name + ' ' + fmtDur(s.ms); }).join(' · ');
+  }
+
+  /* 파트별 표시 HTML — 저장된 타이머 기록 카드와 완료 요약이 같은 모양을 쓴다 */
+  function groupsHtml(groups) {
+    var html = '';
+    (groups || []).forEach(function (g) {
+      html += '<div class="g-row' + (groupSingleLine(g) ? ' single' : '') + '">' +
+        '<div class="g-top"><span class="g-name">' + GL.esc(g.name) + '</span>' +
+        '<b class="g-time">' + fmtDur(g.ms) + '</b></div>' +
+        (!groupSingleLine(g) ? '<p class="g-steps">· ' + GL.esc(groupStepsText(g)) + '</p>' : '') +
+        '</div>';
+    });
+    if (!html) html = '<p class="g-empty">아직 잰 시간이 없어요</p>';
+    return html;
   }
 
   /* ---------- 저장된 타이머 기록 ----------
@@ -619,7 +694,8 @@ window.Timer = (function () {
     } catch (e) {}
   }
 
-  /* 지금 이 순간의 단계별 시간(완료한 단계 + 재고 있는 단계)과 총 시간 */
+  /* 지금 이 순간의 단계별 시간(완료한 단계 + 재고 있는 단계)과 총 시간,
+     그 단계들을 파트별로 묶은 groups */
   function snapshotNow() {
     var active = steps[state.index];
     var out = [];
@@ -633,6 +709,7 @@ window.Timer = (function () {
     });
     return {
       steps: out,
+      groups: groupSteps(out),
       totalMs: out.reduce(function (a, x) { return a + x.ms; }, 0)
     };
   }
@@ -650,42 +727,60 @@ window.Timer = (function () {
       ' (' + WD[d.getDay()] + ') ' + GL.pad(d.getHours()) + ':' + GL.pad(d.getMinutes());
   }
 
-  function historySummary(h) {
-    return (h.steps || []).map(function (s) {
-      return s.name + ' ' + fmtDur(s.ms);
-    }).join(' · ');
+  /* v1.3.4 이전 기록처럼 groups가 없는 건은 steps에서 계산해 채워 넣는다 */
+  function withGroups(h) {
+    if (!h || typeof h !== 'object') return h;
+    var stepsList = (h.steps || []).filter(function (s) { return s && Number(s.ms) > 0; });
+    var groups = Array.isArray(h.groups) && h.groups.length
+      ? h.groups
+      : groupSteps(stepsList);
+    return {
+      id: h.id,
+      sessionId: h.sessionId || '',
+      savedAt: h.savedAt,
+      firstSavedAt: h.firstSavedAt || h.savedAt,
+      mode: h.mode,
+      finished: !!h.finished,
+      savedBy: h.savedBy,
+      dogName: typeof h.dogName === 'string' ? h.dogName : '',
+      totalMs: Number(h.totalMs) || 0,
+      steps: stepsList,
+      groups: groups
+    };
   }
 
-  function historyDetailHtml(h) {
-    var html = '';
-    (h.steps || []).forEach(function (s) {
-      html += '<div class="s-row"><span>' + GL.esc(s.name) + '</span><b>' +
-        fmtDur(s.ms) + (s.planned ? ' / ' + s.planned + '분' : '') + '</b></div>';
-    });
-    return html;
+  function historyPartCount(h) {
+    return (h.groups || []).length;
   }
 
   function historyMemo(h) {
-    return buildMemo(h.totalMs, h.steps, h.mode, h.savedAt);
+    return buildMemo(h.totalMs, h.groups, h.mode, h.savedAt);
   }
 
-  /* 타이머 시간을 미용 기록 '오늘의 미용 메모'에 넣을 문구로 만든다 */
-  function buildMemo(totalMs, list, mode, atIso) {
+  /* 타이머 시간을 미용 기록 '오늘의 미용 메모'에 넣을 문구로 만든다
+     타이머 기록 (2026. 12. 01 (화) 13:45 · 시간재기) · 총 1시간 35분
+     [초벌] 35분
+       · 닭발미용 8분 · 위생미용 7분 · 초벌미용 12분 · 브러싱 8분 */
+  function buildMemo(totalMs, groups, mode, atIso) {
     var lines = ['타이머 기록 (' + fmtWhen(atIso || new Date().toISOString()) + ' · ' +
-      (MODE_LABEL[mode] || '목표시간') + ')'];
-    lines.push('총 ' + fmtDur(totalMs));
-    (list || []).forEach(function (s) { lines.push('· ' + s.name + ' ' + fmtDur(s.ms)); });
+      (MODE_LABEL[mode] || '목표시간') + ') · 총 ' + fmtDur(totalMs)];
+    (groups || []).forEach(function (g) {
+      lines.push('[' + g.name + '] ' + fmtDur(g.ms));
+      if (g.steps && g.steps.length && !groupSingleLine(g)) {
+        lines.push('  · ' + groupStepsText(g));
+      }
+    });
     return lines.join('\n');
   }
 
   function currentMemo() {
     var snap = snapshotNow();
-    return buildMemo(snap.totalMs, snap.steps, state.mode, new Date().toISOString());
+    return buildMemo(snap.totalMs, snap.groups, state.mode, new Date().toISOString());
   }
 
   function historyEntry(id) {
     var hit = null;
-    loadHistory().forEach(function (h) { if (h.id === id) hit = h; });
+    loadHistory().forEach(function (h) { if (h.id === id) hit = withGroups(h); });
     return hit;
   }
 
@@ -712,8 +807,10 @@ window.Timer = (function () {
       mode: state.mode,
       finished: !!state.finished,
       savedBy: opts.auto ? (wasManual ? 'manual' : 'auto') : 'manual',
+      dogName: state.dogName || '',
       totalMs: snap.totalMs,
-      steps: snap.steps
+      steps: snap.steps,
+      groups: snap.groups
     };
     if (at >= 0) list.splice(at, 1);
     list.unshift(entry);
@@ -741,8 +838,8 @@ window.Timer = (function () {
     if (!el.timerSavedNote) return;
     el.timerSavedNote.hidden = false;
     if (el.timerSavedText) {
-      el.timerSavedText.textContent = '총 ' + fmtDur(entry.totalMs) +
-        ' · 저장된 타이머 기록에 보관했어요';
+      el.timerSavedText.textContent = (entry.dogName ? entry.dogName + ' · ' : '') + '총 ' +
+        fmtDur(entry.totalMs) + ' · 저장된 타이머 기록에 보관했어요';
     }
     GL.hydrateIcons(el.timerSavedNote);
   }
@@ -759,7 +856,7 @@ window.Timer = (function () {
 
   function renderHistory() {
     if (!el.timerHistory) return;
-    var list = loadHistory();
+    var list = loadHistory().map(withGroups);
     if (el.timerHistoryEmpty) el.timerHistoryEmpty.hidden = list.length > 0;
     if (el.btnTimerHistoryMore) {
       el.btnTimerHistoryMore.hidden = list.length <= HISTORY_SHOWN;
@@ -774,17 +871,16 @@ window.Timer = (function () {
     shown.forEach(function (h) {
       html += '<article class="th-item" data-hid="' + GL.esc(h.id) + '">' +
         '<div class="th-top">' +
+        (h.dogName ? '<span class="th-name">' + GL.esc(h.dogName) + '</span>' : '') +
         '<span class="th-when">' + GL.esc(fmtWhen(h.savedAt)) + '</span>' +
         '<span class="th-badge ' + (h.mode === 'free' ? 'free' : 'goal') + '">' +
         GL.esc(MODE_LABEL[h.mode] || '목표시간') + '</span>' +
         (h.finished ? '<span class="th-badge done">완료</span>' : '') +
         '</div>' +
         '<div class="th-mid"><b class="th-total">' + fmtDur(h.totalMs) + '</b>' +
-        '<span class="th-steps-n">' + (h.steps || []).length + '단계</span></div>' +
-        '<p class="th-sum">' + GL.esc(historySummary(h)) + '</p>' +
-        '<div class="th-detail" hidden>' + historyDetailHtml(h) + '</div>' +
+        '<span class="th-parts-n">' + historyPartCount(h) + '파트</span></div>' +
+        '<div class="th-groups">' + groupsHtml(h.groups) + '</div>' +
         '<div class="th-actions">' +
-        '<button class="th-mini" type="button" data-hdetail>단계별 보기</button>' +
         '<button class="th-mini primary" type="button" data-huse>기록에 쓰기</button>' +
         '<button class="th-del" type="button" data-hdel aria-label="타이머 기록 삭제">' +
         '<span data-icon="trash" aria-hidden="true"></span></button>' +
@@ -800,7 +896,7 @@ window.Timer = (function () {
     if (!h) { GL.toast('저장된 기록을 찾지 못했어요'); return; }
     if (!window.App || !App.openFormFromTimer) { GL.toast('기록 폼을 열지 못했어요'); return; }
     var minutes = Math.max(1, Math.round(h.totalMs / 60000));
-    App.openFormFromTimer(minutes, historyMemo(h));
+    App.openFormFromTimer(minutes, historyMemo(h), h.dogName || '');
   }
 
   function deleteHistory(id) {
@@ -876,9 +972,10 @@ window.Timer = (function () {
     }
     if (state.finished) {
       GL.confirm({
-        title: '타이머 다시 시작',
-        message: '이번에 잰 시간은 저장된 타이머 기록에 보관돼 있어요. 화면을 비우고 처음부터 다시 잴까요?',
-        okText: '다시 시작'
+        title: '새 마리 재기',
+        message: (state.dogName ? state.dogName + ' 기록은' : '이번 강아지 기록은') +
+          ' 저장된 타이머 기록에 보관해 두었어요. 화면을 비우고 다음 강아지를 잴까요?',
+        okText: '새 마리 재기'
       }).then(function (ok) { if (ok) { reset(true); start(); } });
       return;
     }
@@ -926,6 +1023,16 @@ window.Timer = (function () {
   }
 
   function reset(silent) {
+    /* 새 강아지로 넘어가기 전에, 지금까지 잰 시간(1초 이상)은 저장된 타이머 기록에 안전하게 보관한다 */
+    if (canSave()) {
+      if (state.running) {
+        var keepNow = nowMs();
+        syncSession(keepNow);
+        saveSession(keepNow);
+      }
+      var kept = saveSnapshot({ auto: true, quiet: true });
+      if (kept) lastSavedId = kept.id;
+    }
     state.running = false;
     state.finished = false;
     state.index = Math.max(0, firstIndex());
@@ -935,13 +1042,16 @@ window.Timer = (function () {
     state.actual = {};
     state.done = {};
     state.alerted = false;
+    state.dogName = '';
+    if (el.timerDogName) el.timerDogName.value = '';
+    clearDog();
     releaseWake();
     clearSession();
     state.sessionId = newSessionId();
     el.timerSummary.hidden = true;
     renderSteps();
     render();
-    if (!silent) GL.toast('타이머를 처음으로 돌렸어요');
+    if (!silent) GL.toast('이번 강아지 기록은 저장했어요 · 새 강아지로 시작할 수 있어요');
   }
 
   function next() {
@@ -1105,12 +1215,11 @@ window.Timer = (function () {
     el.btnTimerStart.addEventListener('click', start);
     el.btnTimerReset.addEventListener('click', function () {
       GL.confirm({
-        title: '타이머 리셋',
+        title: '새 마리로 넘기기',
         message: canSave()
-          ? '지금까지 잰 시간을 지우고 처음부터 시작할까요? 저장 버튼을 누르면 기록으로 남길 수 있어요.'
-          : '처음부터 다시 시작할까요?',
-        okText: '리셋',
-        danger: canSave()
+          ? '이번 강아지의 잰 시간은 저장된 타이머 기록에 보관하고, 화면을 비우고 다음 강아지를 잴까요?'
+          : '아직 잰 시간이 없어요. 화면을 비우고 처음부터 시작할까요?',
+        okText: '리셋'
       }).then(function (ok) {
         if (ok) reset();
       });
@@ -1129,14 +1238,6 @@ window.Timer = (function () {
       var id = item.dataset.hid;
       if (e.target.closest('[data-huse]')) { useHistory(id); return; }
       if (e.target.closest('[data-hdel]')) { deleteHistory(id); return; }
-      var toggle = e.target.closest('[data-hdetail]');
-      if (toggle) {
-        var box = item.querySelector('.th-detail');
-        if (!box) return;
-        box.hidden = !box.hidden;
-        item.classList.toggle('open', !box.hidden);
-        toggle.textContent = box.hidden ? '단계별 보기' : '접기';
-      }
     });
     el.btnTimerNext.addEventListener('click', next);
     el.timerSteps.addEventListener('click', function (e) {
@@ -1202,10 +1303,29 @@ window.Timer = (function () {
       speak('소리 안내를 시작합니다. 차례대로 단계가 넘어가요.');
       GL.toast('소리와 음성을 확인해 보세요');
     });
+    if (el.timerDogName) {
+      el.timerDogName.addEventListener('input', function () {
+        state.dogName = String(el.timerDogName.value || '').slice(0, 20);
+        saveDog();
+        if (state.running || state.finished || state.elapsed > 0) saveSession();
+      });
+      /* 이미 자동 저장된 이번 판 기록에도 이름을 바로 반영 */
+      el.timerDogName.addEventListener('change', function () {
+        var list = loadHistory();
+        var hit = false;
+        list.forEach(function (h) {
+          if (h.sessionId && h.sessionId === state.sessionId && h.dogName !== state.dogName) {
+            h.dogName = state.dogName;
+            hit = true;
+          }
+        });
+        if (hit) { writeHistory(list); renderHistory(); }
+      });
+    }
     el.btnTimerToRecord.addEventListener('click', function () {
       var snap = snapshotNow();
       var minutes = Math.max(1, Math.round(snap.totalMs / 60000));
-      if (window.App) App.openFormFromTimer(minutes, currentMemo());
+      if (window.App) App.openFormFromTimer(minutes, currentMemo(), state.dogName || '');
     });
 
     // 화면 꺼짐 / 백그라운드 → 복귀 시각에 맞춰 즉시 동기화
@@ -1230,6 +1350,8 @@ window.Timer = (function () {
     state.sessionId = newSessionId();
     state.index = Math.max(0, firstIndex());
     var restored = restoreSession();
+    if (!state.dogName) state.dogName = loadDog();
+    if (el.timerDogName && el.timerDogName.value !== state.dogName) el.timerDogName.value = state.dogName;
     if (restored && state.running) {
       var now = nowMs();
       var res = syncSession(now);
@@ -1267,7 +1389,9 @@ window.Timer = (function () {
     steps: function () { return steps.map(function (s) { return { id: s.id, name: s.name, group: s.group, tip: s.tip, on: s.on, min: s.min }; }); },
     session: function () { try { return JSON.parse(localStorage.getItem(STORE_SESSION) || 'null'); } catch (e) { return null; } },
     save: function () { return saveNow(); },
-    history: function () { return loadHistory(); },
+    history: function () { return loadHistory().map(withGroups); },
+    dogName: function () { return state.dogName; },
+    memo: function (id) { var h = historyEntry(id); return h ? historyMemo(h) : ''; },
     canSave: canSave
   };
 })();
