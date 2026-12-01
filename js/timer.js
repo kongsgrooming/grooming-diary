@@ -1022,7 +1022,7 @@ window.Timer = (function () {
     }
   }
 
-  function reset(silent) {
+  function reset(silent, keepName) {
     /* 새 강아지로 넘어가기 전에, 지금까지 잰 시간(1초 이상)은 저장된 타이머 기록에 안전하게 보관한다 */
     if (canSave()) {
       if (state.running) {
@@ -1042,9 +1042,11 @@ window.Timer = (function () {
     state.actual = {};
     state.done = {};
     state.alerted = false;
-    state.dogName = '';
-    if (el.timerDogName) el.timerDogName.value = '';
-    clearDog();
+    if (!keepName) {
+      state.dogName = '';
+      if (el.timerDogName) el.timerDogName.value = '';
+      clearDog();
+    }
     releaseWake();
     clearSession();
     state.sessionId = newSessionId();
@@ -1093,7 +1095,7 @@ window.Timer = (function () {
   function jump(i) {
     if (!steps[i]) return;
     if (!steps[i].on) { GL.toast('꺼 둔 단계예요. 스위치를 켜면 잴 수 있어요'); return; }
-    if (state.finished) reset(true);
+    if (state.finished) reset(true, true);   // 같은 강아지를 다시 재는 경우라 이름은 그대로 둔다
     if (state.running && i === state.index) return;
     var now = nowMs();
     if (state.running) syncSession(now);
