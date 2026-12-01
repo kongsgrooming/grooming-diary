@@ -1,5 +1,5 @@
 /* 미용로그 — 오프라인 캐시 서비스 워커 */
-const CACHE_NAME = 'miyonglog-v1.3.1';
+const CACHE_NAME = 'miyonglog-v1.3.2';
 const ASSETS = [
   './',
   './index.html',
