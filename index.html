@@ -241,6 +241,20 @@
               <span>다음</span>
             </button>
           </div>
+          <button class="btn line block timer-save-btn" type="button" id="btnTimerSave" disabled>
+            <span data-icon="save" aria-hidden="true"></span>
+            <span>저장</span>
+          </button>
+          <p class="hint timer-save-hint" id="timerSaveHint">지금까지 잰 시간을 타이머 기록에 보관해요.</p>
+        </div>
+
+        <div class="timer-saved" id="timerSavedNote" hidden>
+          <span class="ts-ico" data-icon="check" aria-hidden="true"></span>
+          <div class="ts-body">
+            <b>타이머 시간을 저장했어요</b>
+            <span class="ts-sub" id="timerSavedText">저장된 타이머 기록에서 다시 꺼낼 수 있어요</span>
+          </div>
+          <button class="btn primary" type="button" id="btnTimerSavedToRecord">미용 기록에 넣기</button>
         </div>
 
         <div class="timer-summary" id="timerSummary" hidden>
@@ -274,6 +288,17 @@
           <label class="switch-row"><input type="checkbox" id="tWake" checked /> <span>타이머 중 화면 켜짐 유지</span></label>
           <button class="btn line block" type="button" id="btnSoundTest">소리 미리 듣기</button>
           <p class="hint">화면이 꺼지거나 앱을 벗어나면 알림이 늦을 수 있어요. 기기 음량을 올리고 시작해 주세요.</p>
+        </div>
+
+        <div class="section-head">
+          <h2>저장된 타이머 기록</h2>
+          <button class="text-btn" type="button" id="btnTimerHistoryMore" hidden>전체 보기</button>
+        </div>
+        <p class="hint" id="timerHistoryHint">저장을 누르면 잰 시간이 이 기기에 보관돼요. 완료하면 자동으로도 한 번 저장해요.</p>
+        <div class="timer-history" id="timerHistory" aria-live="polite"></div>
+        <div class="th-empty" id="timerHistoryEmpty">
+          <p>아직 저장한 타이머 기록이 없어요.</p>
+          <p>타이머를 재다가 <b>저장</b>을 누르면 여기에 쌓여요.</p>
         </div>
       </div>
     </section>
@@ -332,7 +357,7 @@
 
         <div class="card info-card">
           <div class="info-brand" aria-hidden="true"><span data-icon="paw"></span><span class="kitty-only" data-icon="cat"></span></div>
-          <p class="info-title">Grooming Diary <span class="muted" id="appVersion">v1.3.3</span></p>
+          <p class="info-title">Grooming Diary <span class="muted" id="appVersion">v1.3.4</span></p>
           <p class="hint">비포·애프터 기록, 비교 카드, 초벌 타이머, 포트폴리오 PDF를 한 곳에 담았어요. 사진은 서버로 보내지 않아요.</p>
         </div>
       </div>

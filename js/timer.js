@@ -12,6 +12,9 @@ window.Timer = (function () {
   var STORE_ON = 'miyonglog.timer.enabled';
   var STORE_MODE = 'miyonglog.timer.mode';
   var STORE_SESSION = 'miyonglog.timer.session';
+  var STORE_HISTORY = 'miyonglog.timer.history';
+  var HISTORY_MAX = 40;
+  var HISTORY_SHOWN = 6;
 
   /* 초벌 → 목욕 · 드라이 → 재벌(얼굴컷 · 바디컷 · 클리핑) → 마무리 */
   var BASE = [
@@ -38,7 +41,8 @@ window.Timer = (function () {
     mode: 'goal',
     actual: {},        // 단계 id → 실제 소요 시간 (ms)
     done: {},          // 단계 id → 완료 여부
-    alerted: false
+    alerted: false,
+    sessionId: ''      // 이번 타이머 한 판의 id (저장 기록 중복 방지)
   };
   var el = {};
   var ticker = null;
@@ -46,6 +50,8 @@ window.Timer = (function () {
   var voice = null;
   var wakeLock = null;
   var bootedAt = 0;
+  var lastSavedId = '';        // 방금 저장한 기록 id ('미용 기록에 넣기' 연결)
+  var historyShowAll = false;
 
   /* ---------- storage ---------- */
   function load() {
@@ -117,7 +123,8 @@ window.Timer = (function () {
 
   function saveSession(now) {
     var snap = {
-      v: 2,
+      v: 3,
+      sessionId: state.sessionId,
       mode: state.mode,
       index: state.index,
       stepId: steps[state.index] ? steps[state.index].id : null,
@@ -144,6 +151,7 @@ window.Timer = (function () {
     var now = nowMs();
     /* 시간재기 모드는 자동 종료가 없어 세션이 계속 살아 있다.
        12시간 넘게 지난 세션은 지난 미용의 기록이므로 새로 시작한다. */
+    if (typeof raw.sessionId === 'string' && raw.sessionId) state.sessionId = raw.sessionId;
     var rawMode = raw.mode === 'free' ? 'free' : 'goal';
     var savedAt = Number(raw.updatedAt) || 0;
     if (rawMode === 'free' && (!savedAt || now - savedAt > 12 * 3600 * 1000)) {
@@ -286,6 +294,10 @@ window.Timer = (function () {
     state.alerted = false;
     releaseWake();
     saveSession();
+    /* 마지막 단계까지 끝나면 자동으로 한 번 보관해 둔다.
+       같은 판(sessionId)에서는 기존 기록을 갱신하므로 중복되지 않는다. */
+    var auto = saveSnapshot({ auto: true, quiet: true });
+    if (auto) lastSavedId = auto.id;
   }
 
   function cache() {
@@ -294,7 +306,9 @@ window.Timer = (function () {
       'timerSummary', 'timerSummaryLine', 'timerSummaryList', 'btnTimerToRecord',
       'btnTimerSettings', 'timerSettingsPanel', 'timerMinuteInputs', 'timerTotalText',
       'btnTimerDefault', 'tVoice', 'tBeep', 'tVibe', 'tWake', 'btnSoundTest',
-      'timerMode', 'timerModeHint', 'timerStepHint'].forEach(function (id) {
+      'timerMode', 'timerModeHint', 'timerStepHint', 'btnTimerSave', 'timerSaveHint',
+      'timerSavedNote', 'timerSavedText', 'btnTimerSavedToRecord',
+      'timerHistory', 'timerHistoryEmpty', 'btnTimerHistoryMore', 'timerHistoryHint'].forEach(function (id) {
       el[id] = document.getElementById(id);
     });
   }
@@ -555,6 +569,7 @@ window.Timer = (function () {
     }
     el.timerSummary.hidden = !state.finished;
     if (state.finished) renderSummary();
+    updateSaveButton();
   }
 
   function fmtDur(ms) {
@@ -576,6 +591,234 @@ window.Timer = (function () {
         (free ? '' : ' / ' + s.min + '분') + '</b></div>';
     });
     el.timerSummaryList.innerHTML = html;
+  }
+
+  /* ---------- 저장된 타이머 기록 ----------
+     잰 시간은 화면을 벗어나거나 다시 시작을 눌러도 날아가지 않도록
+     localStorage(miyonglog.timer.history)에 한 판(sessionId)당 한 건으로 보관한다.
+     같은 판에서 다시 저장하면 그 건을 최신 내용으로 갱신한다. */
+  function newSessionId() {
+    return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function loadHistory() {
+    var list = [];
+    try {
+      var raw = JSON.parse(localStorage.getItem(STORE_HISTORY) || '[]');
+      if (Array.isArray(raw)) list = raw;
+    } catch (e) { list = []; }
+    return list.filter(function (h) {
+      return h && typeof h === 'object' && h.id &&
+        isFinite(Number(h.totalMs)) && Number(h.totalMs) >= 1000;
+    });
+  }
+
+  function writeHistory(list) {
+    try {
+      localStorage.setItem(STORE_HISTORY, JSON.stringify(list.slice(0, HISTORY_MAX)));
+    } catch (e) {}
+  }
+
+  /* 지금 이 순간의 단계별 시간(완료한 단계 + 재고 있는 단계)과 총 시간 */
+  function snapshotNow() {
+    var active = steps[state.index];
+    var out = [];
+    steps.forEach(function (s) {
+      if (!s.on) return;
+      var ms = Math.max(0, Math.round(state.actual[s.id] || 0));
+      if (!state.finished && active && s.id === active.id) {
+        ms = Math.max(ms, Math.round(state.elapsed));
+      }
+      if (ms >= 1000) out.push({ id: s.id, name: s.name, group: s.group, ms: ms, planned: s.min });
+    });
+    return {
+      steps: out,
+      totalMs: out.reduce(function (a, x) { return a + x.ms; }, 0)
+    };
+  }
+
+  function canSave() {
+    var total = totalActual() + (state.finished ? 0 : Math.max(0, state.elapsed));
+    return total >= 1000;
+  }
+
+  function fmtWhen(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var WD = ['일', '월', '화', '수', '목', '금', '토'];
+    return GL.fmtDateSimple(d.getFullYear() + '-' + GL.pad(d.getMonth() + 1) + '-' + GL.pad(d.getDate())) +
+      ' (' + WD[d.getDay()] + ') ' + GL.pad(d.getHours()) + ':' + GL.pad(d.getMinutes());
+  }
+
+  function historySummary(h) {
+    return (h.steps || []).map(function (s) {
+      return s.name + ' ' + fmtDur(s.ms);
+    }).join(' · ');
+  }
+
+  function historyDetailHtml(h) {
+    var html = '';
+    (h.steps || []).forEach(function (s) {
+      html += '<div class="s-row"><span>' + GL.esc(s.name) + '</span><b>' +
+        fmtDur(s.ms) + (s.planned ? ' / ' + s.planned + '분' : '') + '</b></div>';
+    });
+    return html;
+  }
+
+  function historyMemo(h) {
+    return buildMemo(h.totalMs, h.steps, h.mode, h.savedAt);
+  }
+
+  /* 타이머 시간을 미용 기록 '오늘의 미용 메모'에 넣을 문구로 만든다 */
+  function buildMemo(totalMs, list, mode, atIso) {
+    var lines = ['타이머 기록 (' + fmtWhen(atIso || new Date().toISOString()) + ' · ' +
+      (MODE_LABEL[mode] || '목표시간') + ')'];
+    lines.push('총 ' + fmtDur(totalMs));
+    (list || []).forEach(function (s) { lines.push('· ' + s.name + ' ' + fmtDur(s.ms)); });
+    return lines.join('\n');
+  }
+
+  function currentMemo() {
+    var snap = snapshotNow();
+    return buildMemo(snap.totalMs, snap.steps, state.mode, new Date().toISOString());
+  }
+
+  function historyEntry(id) {
+    var hit = null;
+    loadHistory().forEach(function (h) { if (h.id === id) hit = h; });
+    return hit;
+  }
+
+  /* 지금까지 잰 시간을 기록에 저장한다. 같은 판이면 기존 기록을 최신 내용으로 바꿔 쓴다. */
+  function saveSnapshot(opts) {
+    opts = opts || {};
+    var snap = snapshotNow();
+    if (snap.totalMs < 1000) {
+      if (!opts.quiet) GL.toast('아직 잰 시간이 없어요. 시작을 누르고 1초라도 재면 저장할 수 있어요');
+      return null;
+    }
+    var now = nowMs();
+    var list = loadHistory();
+    var at = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].sessionId && list[i].sessionId === state.sessionId) { at = i; break; }
+    }
+    var wasManual = at >= 0 && list[at].savedBy === 'manual';
+    var entry = {
+      id: at >= 0 ? list[at].id : 'h' + now.toString(36) + Math.random().toString(36).slice(2, 5),
+      sessionId: state.sessionId,
+      savedAt: new Date(now).toISOString(),
+      firstSavedAt: at >= 0 ? (list[at].firstSavedAt || list[at].savedAt) : new Date(now).toISOString(),
+      mode: state.mode,
+      finished: !!state.finished,
+      savedBy: opts.auto ? (wasManual ? 'manual' : 'auto') : 'manual',
+      totalMs: snap.totalMs,
+      steps: snap.steps
+    };
+    if (at >= 0) list.splice(at, 1);
+    list.unshift(entry);
+    writeHistory(list);
+    renderHistory();
+    return entry;
+  }
+
+  function saveNow() {
+    if (state.running) {
+      var now = nowMs();
+      syncSession(now);
+      saveSession(now);
+    }
+    var entry = saveSnapshot();
+    if (!entry) return null;
+    showSavedNote(entry);
+    render();
+    GL.toast('타이머 시간을 저장했어요');
+    return entry;
+  }
+
+  function showSavedNote(entry) {
+    lastSavedId = entry.id;
+    if (!el.timerSavedNote) return;
+    el.timerSavedNote.hidden = false;
+    if (el.timerSavedText) {
+      el.timerSavedText.textContent = '총 ' + fmtDur(entry.totalMs) +
+        ' · 저장된 타이머 기록에 보관했어요';
+    }
+    GL.hydrateIcons(el.timerSavedNote);
+  }
+
+  function hideSavedNote() {
+    if (el.timerSavedNote) el.timerSavedNote.hidden = true;
+    lastSavedId = '';
+  }
+
+  function updateSaveButton() {
+    if (!el.btnTimerSave) return;
+    el.btnTimerSave.disabled = !canSave();
+  }
+
+  function renderHistory() {
+    if (!el.timerHistory) return;
+    var list = loadHistory();
+    if (el.timerHistoryEmpty) el.timerHistoryEmpty.hidden = list.length > 0;
+    if (el.btnTimerHistoryMore) {
+      el.btnTimerHistoryMore.hidden = list.length <= HISTORY_SHOWN;
+      el.btnTimerHistoryMore.textContent = historyShowAll ? '접기' : '전체 보기 (' + list.length + ')';
+    }
+    if (!list.length) {
+      el.timerHistory.innerHTML = '';
+      return;
+    }
+    var shown = historyShowAll ? list : list.slice(0, HISTORY_SHOWN);
+    var html = '';
+    shown.forEach(function (h) {
+      html += '<article class="th-item" data-hid="' + GL.esc(h.id) + '">' +
+        '<div class="th-top">' +
+        '<span class="th-when">' + GL.esc(fmtWhen(h.savedAt)) + '</span>' +
+        '<span class="th-badge ' + (h.mode === 'free' ? 'free' : 'goal') + '">' +
+        GL.esc(MODE_LABEL[h.mode] || '목표시간') + '</span>' +
+        (h.finished ? '<span class="th-badge done">완료</span>' : '') +
+        '</div>' +
+        '<div class="th-mid"><b class="th-total">' + fmtDur(h.totalMs) + '</b>' +
+        '<span class="th-steps-n">' + (h.steps || []).length + '단계</span></div>' +
+        '<p class="th-sum">' + GL.esc(historySummary(h)) + '</p>' +
+        '<div class="th-detail" hidden>' + historyDetailHtml(h) + '</div>' +
+        '<div class="th-actions">' +
+        '<button class="th-mini" type="button" data-hdetail>단계별 보기</button>' +
+        '<button class="th-mini primary" type="button" data-huse>기록에 쓰기</button>' +
+        '<button class="th-del" type="button" data-hdel aria-label="타이머 기록 삭제">' +
+        '<span data-icon="trash" aria-hidden="true"></span></button>' +
+        '</div>' +
+        '</article>';
+    });
+    el.timerHistory.innerHTML = html;
+    GL.hydrateIcons(el.timerHistory);
+  }
+
+  function useHistory(id) {
+    var h = historyEntry(id);
+    if (!h) { GL.toast('저장된 기록을 찾지 못했어요'); return; }
+    if (!window.App || !App.openFormFromTimer) { GL.toast('기록 폼을 열지 못했어요'); return; }
+    var minutes = Math.max(1, Math.round(h.totalMs / 60000));
+    App.openFormFromTimer(minutes, historyMemo(h));
+  }
+
+  function deleteHistory(id) {
+    var h = historyEntry(id);
+    if (!h) return;
+    GL.confirm({
+      title: '기록 삭제',
+      message: '저장된 타이머 기록(' + fmtWhen(h.savedAt) + ' · ' + fmtDur(h.totalMs) +
+        ')을 지울까요? 이 기기에만 보관된 기록이라 되돌릴 수 없어요.',
+      okText: '삭제',
+      danger: true
+    }).then(function (ok) {
+      if (!ok) return;
+      writeHistory(loadHistory().filter(function (x) { return x.id !== id; }));
+      if (lastSavedId === id) hideSavedNote();
+      renderHistory();
+      GL.toast('타이머 기록을 지웠어요');
+    });
   }
 
   /* ---------- engine ---------- */
@@ -631,7 +874,14 @@ window.Timer = (function () {
       GL.toast('켜 둔 단계가 없어요. 단계 스위치를 먼저 켜 주세요');
       return;
     }
-    if (state.finished) reset(true);
+    if (state.finished) {
+      GL.confirm({
+        title: '타이머 다시 시작',
+        message: '이번에 잰 시간은 저장된 타이머 기록에 보관돼 있어요. 화면을 비우고 처음부터 다시 잴까요?',
+        okText: '다시 시작'
+      }).then(function (ok) { if (ok) { reset(true); start(); } });
+      return;
+    }
     if (state.running) { pause(); return; }
     var now = nowMs();
     audio();
@@ -653,7 +903,10 @@ window.Timer = (function () {
       renderSteps();
       if (state.finished) announceAdvance(res, '');
       render();
-      if (state.finished) return;
+      if (state.finished) {
+        GL.toast('완료 · 잰 시간을 자동 저장했어요');
+        return;
+      }
     }
     state.elapsed = state.baseElapsed + Math.max(0, now - state.stepStartedAt);
     state.running = false;
@@ -662,6 +915,14 @@ window.Timer = (function () {
     releaseWake();
     saveSession(now);
     render();
+    /* 일시정지하는 순간에도 잰 시간을 바로 보관한다 */
+    var paused = saveSnapshot({ auto: true, quiet: true });
+    if (paused) {
+      showSavedNote(paused);
+      GL.toast('일시정지 · 지금까지 잰 시간이 자동 저장됐어요');
+    } else {
+      GL.toast('일시정지했어요');
+    }
   }
 
   function reset(silent) {
@@ -676,6 +937,7 @@ window.Timer = (function () {
     state.alerted = false;
     releaseWake();
     clearSession();
+    state.sessionId = newSessionId();
     el.timerSummary.hidden = true;
     renderSteps();
     render();
@@ -766,6 +1028,7 @@ window.Timer = (function () {
     state.alerted = false;
     releaseWake();
     clearSession();
+    state.sessionId = newSessionId();
     saveMode();
     if (el.timerSummary) el.timerSummary.hidden = true;
     renderMode();
@@ -841,9 +1104,39 @@ window.Timer = (function () {
   function bind() {
     el.btnTimerStart.addEventListener('click', start);
     el.btnTimerReset.addEventListener('click', function () {
-      GL.confirm({ title: '타이머 리셋', message: '진행 중인 시간을 모두 지우고 처음부터 시작할까요?', okText: '리셋' }).then(function (ok) {
+      GL.confirm({
+        title: '타이머 리셋',
+        message: canSave()
+          ? '지금까지 잰 시간을 지우고 처음부터 시작할까요? 저장 버튼을 누르면 기록으로 남길 수 있어요.'
+          : '처음부터 다시 시작할까요?',
+        okText: '리셋',
+        danger: canSave()
+      }).then(function (ok) {
         if (ok) reset();
       });
+    });
+    el.btnTimerSave.addEventListener('click', saveNow);
+    el.btnTimerSavedToRecord.addEventListener('click', function () {
+      if (lastSavedId) useHistory(lastSavedId);
+    });
+    el.btnTimerHistoryMore.addEventListener('click', function () {
+      historyShowAll = !historyShowAll;
+      renderHistory();
+    });
+    el.timerHistory.addEventListener('click', function (e) {
+      var item = e.target.closest('[data-hid]');
+      if (!item) return;
+      var id = item.dataset.hid;
+      if (e.target.closest('[data-huse]')) { useHistory(id); return; }
+      if (e.target.closest('[data-hdel]')) { deleteHistory(id); return; }
+      var toggle = e.target.closest('[data-hdetail]');
+      if (toggle) {
+        var box = item.querySelector('.th-detail');
+        if (!box) return;
+        box.hidden = !box.hidden;
+        item.classList.toggle('open', !box.hidden);
+        toggle.textContent = box.hidden ? '단계별 보기' : '접기';
+      }
     });
     el.btnTimerNext.addEventListener('click', next);
     el.timerSteps.addEventListener('click', function (e) {
@@ -910,8 +1203,9 @@ window.Timer = (function () {
       GL.toast('소리와 음성을 확인해 보세요');
     });
     el.btnTimerToRecord.addEventListener('click', function () {
-      var minutes = Math.max(1, Math.round(totalActual() / 60000));
-      if (window.App) App.openFormFromTimer(minutes);
+      var snap = snapshotNow();
+      var minutes = Math.max(1, Math.round(snap.totalMs / 60000));
+      if (window.App) App.openFormFromTimer(minutes, currentMemo());
     });
 
     // 화면 꺼짐 / 백그라운드 → 복귀 시각에 맞춰 즉시 동기화
@@ -933,6 +1227,7 @@ window.Timer = (function () {
     bootedAt = nowMs();
     cache();
     load();
+    state.sessionId = newSessionId();
     state.index = Math.max(0, firstIndex());
     var restored = restoreSession();
     if (restored && state.running) {
@@ -950,6 +1245,7 @@ window.Timer = (function () {
     renderMinutes();
     renderSteps();
     render();
+    renderHistory();
     if ('speechSynthesis' in window) {
       try { speechSynthesis.onvoiceschanged = function () { voice = null; pickVoice(); }; } catch (e) {}
     }
@@ -969,6 +1265,9 @@ window.Timer = (function () {
     elapsedMs: function () { return state.finished ? state.elapsed : liveElapsed(); },
     running: function () { return !!state.running; },
     steps: function () { return steps.map(function (s) { return { id: s.id, name: s.name, group: s.group, tip: s.tip, on: s.on, min: s.min }; }); },
-    session: function () { try { return JSON.parse(localStorage.getItem(STORE_SESSION) || 'null'); } catch (e) { return null; } }
+    session: function () { try { return JSON.parse(localStorage.getItem(STORE_SESSION) || 'null'); } catch (e) { return null; } },
+    save: function () { return saveNow(); },
+    history: function () { return loadHistory(); },
+    canSave: canSave
   };
 })();

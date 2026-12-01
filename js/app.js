@@ -456,6 +456,13 @@ window.App = (function () {
       pendingDraft = readDraft();
     }
     fillForm();
+    /* 타이머 단계별 시간은 메모가 비어 있으면 채우고, 이미 적은 메모가 있으면 아래에 덧붙인다 */
+    if (opts.memo) {
+      var before = (el.fMemo.value || '').trim();
+      el.fMemo.value = before ? before + '\n\n' + opts.memo : String(opts.memo);
+      draft.memo = el.fMemo.value;
+      scheduleDraft();
+    }
     if (el.draftBanner) {
       if (pendingDraft) {
         el.draftBanner.hidden = false;
@@ -468,9 +475,11 @@ window.App = (function () {
     showView('form');
   }
 
-  function openFormFromTimer(minutes) {
-    openForm({ minutes: minutes });
-    GL.toast('타이머 시간을 채워 두었어요');
+  function openFormFromTimer(minutes, memo) {
+    var opts = { minutes: minutes };
+    if (memo) opts.memo = memo;
+    openForm(opts);
+    GL.toast(memo ? '타이머 시간과 단계별 내역을 채워 두었어요' : '타이머 시간을 채워 두었어요');
   }
 
   function renderPhotoSlots() {
@@ -1052,7 +1061,7 @@ window.App = (function () {
     try { theme = localStorage.getItem('miyonglog.theme') || 'white'; } catch (e) {}
     setTheme(theme, false);
     bind();
-    if (el.appVersion) el.appVersion.textContent = 'v1.3.3';
+    if (el.appVersion) el.appVersion.textContent = 'v1.3.4';
 
     // iOS 홈 화면 추가 안내
     try {
