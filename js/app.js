@@ -1063,7 +1063,7 @@ window.App = (function () {
     try { theme = localStorage.getItem('miyonglog.theme') || 'white'; } catch (e) {}
     setTheme(theme, false);
     bind();
-    if (el.appVersion) el.appVersion.textContent = 'v1.3.6';
+    if (el.appVersion) el.appVersion.textContent = 'v1.3.7';
 
     // iOS 홈 화면 추가 안내
     try {
@@ -1083,9 +1083,21 @@ window.App = (function () {
     showView('home', { silent: true });
     stack = ['home'];
 
+    /* 서비스 워커는 새 버전을 빨리 받도록 등록한다.
+       updateViaCache: 'none' → sw.js 는 HTTP 캐시를 거치지 않고 항상 새로 확인한다.
+       앱을 다시 열 때(화면이 보일 때)도 업데이트를 한 번 확인해서,
+       새 버전을 배포하면 껐다 켜는 것만으로 바로 반영되게 한다. */
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('./sw.js').catch(function () {});
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+          .then(function (reg) {
+            function checkUpdate() { reg.update().catch(function () {}); }
+            checkUpdate();
+            document.addEventListener('visibilitychange', function () {
+              if (document.visibilityState === 'visible') checkUpdate();
+            });
+          })
+          .catch(function () {});
       });
     }
   }
