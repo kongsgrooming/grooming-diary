@@ -1,5 +1,8 @@
 /* 미용로그 — 초벌 · 목욕·드라이 · 재벌 · 마무리 단계별 미용 타이머
-   · 타이머 모드: 목표시간 자동 카운트다운 ↔ 직접 재기(스톱워치, 알림·자동전환 없음)
+   · 타이머 모드
+     - goal(목표시간): 단계별 목표 시간이 되면 다음 단계로 자동 전환
+     - free(시간재기): 목표 카운트다운·자동 전환 없이 단계마다 00:00부터 실제 시간을 재고,
+       [다음]을 눌러야 다음 켜진 단계로 넘어간다 (기록용)
    · 단계별 ON/OFF 스위치: 오늘 하지 않는 단계는 끄고 필요한 단계만 잰다 (localStorage 저장)
    · 화면이 꺼지거나 앱을 벗어나도 시간이 이어지도록 Date.now() 타임스탬프와
      localStorage 세션(miyonglog.timer.session)으로 경과를 계산한다. */
@@ -94,6 +97,16 @@ window.Timer = (function () {
     try { localStorage.setItem(STORE_OPT, JSON.stringify(opts)); } catch (e) {}
   }
 
+  var MODE_LABEL = { goal: '목표시간', free: '시간재기' };
+  var MODE_HINT = {
+    goal: '목표 시간이 되면 다음 단계로 자동 전환',
+    free: '목표 시간 없이 단계마다 실제 시간을 재요'
+  };
+  var STEP_HINT = {
+    goal: '오늘 하지 않는 단계는 스위치를 꺼 두면 재지 않고 건너뛰어요.',
+    free: '시간이 다 돼도 자동으로 넘어가지 않아요. 다 재면 [다음]을 눌러 주세요. 하지 않는 단계는 스위치를 꺼 두세요.'
+  };
+
   /* ---------- 세션 (화면 꺼짐·백그라운드 대응) ---------- */
   function nowMs() { return Date.now(); }
 
@@ -129,6 +142,14 @@ window.Timer = (function () {
     try { raw = JSON.parse(localStorage.getItem(STORE_SESSION) || 'null'); } catch (e) { raw = null; }
     if (!raw || typeof raw !== 'object') return false;
     var now = nowMs();
+    /* 시간재기 모드는 자동 종료가 없어 세션이 계속 살아 있다.
+       12시간 넘게 지난 세션은 지난 미용의 기록이므로 새로 시작한다. */
+    var rawMode = raw.mode === 'free' ? 'free' : 'goal';
+    var savedAt = Number(raw.updatedAt) || 0;
+    if (rawMode === 'free' && (!savedAt || now - savedAt > 12 * 3600 * 1000)) {
+      clearSession();
+      return false;
+    }
     var byId = {};
     steps.forEach(function (s) { byId[s.id] = s; });
 
@@ -160,7 +181,7 @@ window.Timer = (function () {
       idx = found < 0 ? Math.max(0, firstIndex()) : found;
     }
     state.index = idx;
-    state.mode = raw.mode === 'free' ? 'free' : 'goal';
+    state.mode = rawMode;
 
     var base = Math.max(0, Math.round(Number(raw.baseElapsed) || 0));
     var el2 = Math.max(base, Math.round(Number(raw.elapsed) || 0));
@@ -218,7 +239,7 @@ window.Timer = (function () {
     var live = state.baseElapsed + Math.max(0, now - state.stepStartedAt);
 
     if (isFree()) {
-      // 직접 재기: 멈춤 없이 실제 경과한 시간을 그대로 이어서
+      // 시간재기: 자동 전환 없이 현재 단계에 흐른 시간을 그대로 쌓는다
       state.elapsed = live;
       return res;
     }
@@ -273,7 +294,7 @@ window.Timer = (function () {
       'timerSummary', 'timerSummaryLine', 'timerSummaryList', 'btnTimerToRecord',
       'btnTimerSettings', 'timerSettingsPanel', 'timerMinuteInputs', 'timerTotalText',
       'btnTimerDefault', 'tVoice', 'tBeep', 'tVibe', 'tWake', 'btnSoundTest',
-      'timerMode', 'timerModeHint'].forEach(function (id) {
+      'timerMode', 'timerModeHint', 'timerStepHint'].forEach(function (id) {
       el[id] = document.getElementById(id);
     });
   }
@@ -434,9 +455,17 @@ window.Timer = (function () {
       if (i === state.index && !state.finished) cls += ' active';
       if (done) cls += ' done';
       var act = state.actual[s.id];
-      var right = (done && act)
-        ? '<span class="step-time">' + GL.fmtClock(act / 1000) + '</span>'
-        : '<span class="step-time">' + s.min + '분</span>';
+      var right;
+      if (done && act) {
+        right = '<span class="step-time">' + GL.fmtClock(act / 1000) + '</span>';
+      } else if (isFree()) {
+        // 시간재기: 목표 대신 이 단계에서 잰 시간을 보여 준다
+        right = '<span class="step-time">' +
+          (i === state.index && state.elapsed > 0 ? GL.fmtClock(state.elapsed / 1000) : '') +
+          '</span>';
+      } else {
+        right = '<span class="step-time">' + s.min + '분</span>';
+      }
       html += '<div class="step-item' + (s.on ? '' : ' off') + '">' +
         '<button type="button" class="' + cls + '" data-step="' + i + '">' +
         '<span class="step-num">' + (done ? '<span class="check" data-icon="check"></span>' : (i + 1)) + '</span>' +
@@ -459,14 +488,13 @@ window.Timer = (function () {
   function renderMode() {
     if (el.timerMode) {
       GL.$$('button', el.timerMode).forEach(function (b) {
-        b.classList.toggle('on', b.dataset.mode === state.mode);
+        var on = b.dataset.mode === state.mode;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
       });
     }
-    if (el.timerModeHint) {
-      el.timerModeHint.textContent = isFree()
-        ? '알림·자동 전환 없이 내가 시작/정지하며 재기'
-        : '목표 시간이 되면 다음 단계로 자동 전환';
-    }
+    if (el.timerModeHint) el.timerModeHint.textContent = MODE_HINT[state.mode] || MODE_HINT.goal;
+    if (el.timerStepHint) el.timerStepHint.textContent = STEP_HINT[isFree() ? 'free' : 'goal'];
   }
 
   function render() {
@@ -474,23 +502,25 @@ window.Timer = (function () {
     if (!s) return;
     var free = isFree();
     var remain = remainingOf(state.index);
-    var shown = state.finished ? 0 : (free ? state.elapsed : remain);
+    var shown = free ? state.elapsed : (state.finished ? 0 : remain);
 
     el.timerGroup.textContent = s.group;
     el.timerStepName.textContent = state.finished ? '완료' : s.name;
-    setClock(el.timerTime, state.finished && !free ? '00:00' : GL.fmtClock(shown / 1000));
+    setClock(el.timerTime, state.finished ? '00:00' : GL.fmtClock(shown / 1000));
     var tr = state.finished ? 0 : totalRemaining() / 1000;
-    el.timerSub.textContent = state.finished
-      ? '계획 ' + totalPlanned() + '분 · 실제 ' + fmtDur(totalActual())
-      : (free
-        ? '경과 ' + GL.fmtClock(state.elapsed / 1000) + ' · 목표 ' + s.min + '분'
-        : '전체 ' + totalPlanned() + '분 · 남은 ' + GL.fmtClock(tr));
-    setRing(state.finished ? 1 : (state.elapsed / (s.min * 60000)));
-
-    if (free && !state.finished) el.timerGroup.textContent = s.group + ' · 자유 측정';
+    if (state.finished) {
+      el.timerSub.textContent = free
+        ? '총 ' + fmtDur(totalActual())
+        : '계획 ' + totalPlanned() + '분 · 실제 ' + fmtDur(totalActual());
+    } else if (free) {
+      el.timerSub.textContent = '여기까지 ' + GL.fmtClock((totalActual() + state.elapsed) / 1000);
+    } else {
+      el.timerSub.textContent = '전체 ' + totalPlanned() + '분 · 남은 ' + GL.fmtClock(tr);
+    }
+    setRing(state.finished ? 1 : GL.clamp(state.elapsed / (s.min * 60000), 0, 1));
 
     el.timerStartLabel.textContent = state.running
-      ? (free ? '정지' : '일시정지')
+      ? '일시정지'
       : (state.finished ? '다시 시작' : (state.elapsed > 0 ? '계속' : '시작'));
     var iconHost = el.btnTimerStart.querySelector('[data-icon]');
     if (iconHost) {
@@ -503,21 +533,23 @@ window.Timer = (function () {
       el.timerNote.textContent = '수고했어요. 단계별 시간을 확인해 보세요.';
     } else if (state.running) {
       el.timerNote.textContent = free
-        ? s.name + ' 재는 중 · 다 재면 다음을 눌러 넘어가요.'
+        ? s.name + ' 재는 중 · 다 됐으면 다음을 눌러요.'
         : s.name + ' 진행 중 · 화면을 꺼도 시간은 계속 흘러요.';
     } else if (state.elapsed > 0) {
-      el.timerNote.textContent = free
-        ? '잠깐 멈춰 있어요. 시작을 누르면 이어서 재요.'
-        : '일시정지 중이에요. 시작을 누르면 이어서 진행해요.';
+      el.timerNote.textContent = '일시정지 중이에요. 시작을 누르면 이어서 재요.';
     } else {
       el.timerNote.textContent = free
-        ? '시작을 누르면 시간이 올라가요. 알림과 자동 전환은 없어요.'
+        ? '시작을 눌러 이 단계 시간을 재고, 다 되면 다음을 눌러 주세요.'
         : '시작을 누르면 다음 단계로 자동 전환돼요.';
     }
 
     // active step progress only (avoid full re-render each tick)
     var active = el.timerSteps.querySelector('.step.active .step-progress i');
     if (active) active.style.width = Math.round(stepProgress(state.index) * 100) + '%';
+    if (free) {
+      var activeTime = el.timerSteps.querySelector('.step.active .step-time');
+      if (activeTime) activeTime.textContent = state.elapsed > 0 ? GL.fmtClock(state.elapsed / 1000) : '';
+    }
     el.timerSummary.hidden = !state.finished;
     if (state.finished) renderSummary();
   }
@@ -529,12 +561,16 @@ window.Timer = (function () {
   }
 
   function renderSummary() {
-    el.timerSummaryLine.textContent = '계획 ' + totalPlanned() + '분 · 실제 ' + fmtDur(totalActual());
+    var free = isFree();
+    el.timerSummaryLine.textContent = free
+      ? '총 ' + fmtDur(totalActual())
+      : '계획 ' + totalPlanned() + '분 · 실제 ' + fmtDur(totalActual());
     var html = '';
     steps.forEach(function (s) {
       if (!s.on) return;
       var act = state.actual[s.id] ? GL.fmtClock(state.actual[s.id] / 1000) : '-';
-      html += '<div class="s-row"><span>' + GL.esc(s.name) + '</span><b>' + act + ' / ' + s.min + '분</b></div>';
+      html += '<div class="s-row"><span>' + GL.esc(s.name) + '</span><b>' + act +
+        (free ? '' : ' / ' + s.min + '분') + '</b></div>';
     });
     el.timerSummaryList.innerHTML = html;
   }
@@ -572,7 +608,8 @@ window.Timer = (function () {
       return;
     }
 
-    if (!isFree()) {
+    // 목표시간 모드에서만 30초 남음 알림 (시간재기는 조용히)
+    if (state.mode === 'goal') {
       var s = steps[state.index];
       if (s) {
         var left = s.min * 60000 - state.elapsed;
@@ -684,6 +721,13 @@ window.Timer = (function () {
     if (state.finished) reset(true);
     if (state.running && i === state.index) return;
     var now = nowMs();
+    if (state.running) syncSession(now);
+    /* 시간재기: 다른 단계를 눌러 옮겨 가도 지금까지 잰 시간은 그 단계 기록으로 남긴다 */
+    var cur = steps[state.index];
+    if (isFree() && cur && i !== state.index && state.elapsed > 0) {
+      state.actual[cur.id] = Math.max(state.actual[cur.id] || 0, Math.round(state.elapsed));
+      state.done[cur.id] = true;
+    }
     state.index = GL.clamp(i, 0, steps.length - 1);
     state.elapsed = 0;
     state.baseElapsed = 0;
@@ -695,19 +739,38 @@ window.Timer = (function () {
   }
 
   function setMode(mode) {
-    if (mode !== 'free' && mode !== 'goal') return;
-    if (state.mode === mode) return;
-    var now = nowMs();
-    if (state.running) syncSession(now);
+    if (!MODE_LABEL[mode] || state.mode === mode) return;
+    var dirty = state.running || state.elapsed > 0 || state.finished ||
+      Object.keys(state.done).length > 0 || Object.keys(state.actual).length > 0;
+    if (!dirty) { applyMode(mode); return; }
+    GL.confirm({
+      title: '모드 바꾸기',
+      message: '지금 재고 있는 시간이 지워져요. ' + MODE_LABEL[mode] + ' 모드로 바꿀까요?',
+      okText: '바꾸기'
+    }).then(function (ok) { if (ok) applyMode(mode); });
+  }
+
+  function applyMode(mode) {
     state.mode = mode;
+    state.running = false;
+    state.finished = false;
+    state.index = Math.max(0, firstIndex());
+    state.elapsed = 0;
+    state.baseElapsed = 0;
+    state.stepStartedAt = 0;
+    state.actual = {};
+    state.done = {};
     state.alerted = false;
+    releaseWake();
+    clearSession();
     saveMode();
-    saveSession(now);
+    if (el.timerSummary) el.timerSummary.hidden = true;
     renderMode();
+    renderSteps();
     render();
-    GL.toast(mode === 'free'
-      ? '직접 재기로 바꿨어요. 알림·자동 전환 없이 재요'
-      : '목표시간 타이머로 바꿨어요. 시간이 되면 자동으로 넘어가요');
+    GL.toast(MODE_LABEL[mode] + ' 모드예요 · ' + (mode === 'free'
+      ? '단계별로 재고 [다음]을 눌러 넘어가요'
+      : '시간이 되면 자동으로 넘어가요'));
   }
 
   function setEnabled(i, on) {
@@ -899,6 +962,9 @@ window.Timer = (function () {
   return {
     stop: function () { if (state.running) pause(); },
     minutesTotal: function () { return totalPlanned(); },
+    mode: function () { return state.mode; },
+    elapsedMs: function () { return state.finished ? state.elapsed : liveElapsed(); },
+    running: function () { return !!state.running; },
     steps: function () { return steps.map(function (s) { return { id: s.id, name: s.name, group: s.group, tip: s.tip, on: s.on, min: s.min }; }); },
     session: function () { try { return JSON.parse(localStorage.getItem(STORE_SESSION) || 'null'); } catch (e) { return null; } }
   };

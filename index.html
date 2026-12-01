@@ -201,9 +201,9 @@
             <span class="tm-label">타이머</span>
             <span class="tm-hint" id="timerModeHint">목표 시간이 되면 다음 단계로 자동 전환</span>
           </div>
-          <div class="seg small tm-seg" id="timerMode">
-            <button type="button" data-mode="goal" class="on">목표시간</button>
-            <button type="button" data-mode="free">직접 재기</button>
+          <div class="seg small tm-seg" id="timerMode" role="tablist" aria-label="타이머 모드">
+            <button type="button" data-mode="goal" class="on" role="tab">목표시간</button>
+            <button type="button" data-mode="free" role="tab">시간재기</button>
           </div>
         </div>
 
@@ -254,7 +254,7 @@
           <h2>진행 순서</h2>
           <button class="text-btn" type="button" id="btnTimerSettings">시간 설정</button>
         </div>
-        <p class="hint step-hint">오늘 하지 않는 단계는 스위치를 꺼 두면 재지 않고 건너뛰어요.</p>
+        <p class="hint step-hint" id="timerStepHint">오늘 하지 않는 단계는 스위치를 꺼 두면 재지 않고 건너뛰어요.</p>
         <div class="steps-card">
           <div class="steps" id="timerSteps"></div>
         </div>
@@ -332,7 +332,7 @@
 
         <div class="card info-card">
           <div class="info-brand" aria-hidden="true"><span data-icon="paw"></span><span class="kitty-only" data-icon="cat"></span></div>
-          <p class="info-title">Grooming Diary <span class="muted" id="appVersion">v1.3.1</span></p>
+          <p class="info-title">Grooming Diary <span class="muted" id="appVersion">v1.3.3</span></p>
           <p class="hint">비포·애프터 기록, 비교 카드, 초벌 타이머, 포트폴리오 PDF를 한 곳에 담았어요. 사진은 서버로 보내지 않아요.</p>
         </div>
       </div>
